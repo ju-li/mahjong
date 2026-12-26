@@ -34,6 +34,8 @@ import { useI18n } from './i18n/useI18n'
 
 /** Address hash while the profile page is open, so the browser's Back button closes it. */
 const PROFILE_HASH = '#profile'
+/** The same for Settings where it is a full-screen page. */
+const SETTINGS_HASH = '#settings'
 /** The staging site carries a Beta badge on the logo so it is never mistaken for production. */
 const isStaging = location.hostname === 'staging.mommymahjong.com'
 
@@ -51,8 +53,15 @@ const { snapshot, isHost, link } = online
 const atTable = computed(() => snapshot.value !== null)
 /** Your profile page (name, face, stats, history, leaderboards); opened by clicking your own badge or seat, or the account button. */
 const profileOpen = ref(location.hash === PROFILE_HASH)
-// Solo play waits while you are at an online table or looking at your profile.
-const solo = useMatch(computed(() => atTable.value || profileOpen.value))
+/** Phones and tablets (touch screens of any size) show Settings as a full-screen page; elsewhere it is a dialog. */
+const settingsPageQuery = window.matchMedia('(max-width: 640px), (pointer: coarse)')
+const settingsPage = ref(settingsPageQuery.matches)
+const onSettingsPageChange = () => void (settingsPage.value = settingsPageQuery.matches)
+onMounted(() => settingsPageQuery.addEventListener('change', onSettingsPageChange))
+onBeforeUnmount(() => settingsPageQuery.removeEventListener('change', onSettingsPageChange))
+const settingsOpen = ref(location.hash === SETTINGS_HASH)
+// Solo play waits while you are at an online table, or a page (your profile, Settings) hides the table.
+const solo = useMatch(computed(() => atTable.value || profileOpen.value || (settingsOpen.value && settingsPage.value)))
 const { difficulty, rules, resumed, inProgress, startNewMatch, keepGoing } = solo
 /** The match on screen. */
 const source = computed(() => (atTable.value ? online.source : solo))
@@ -72,8 +81,24 @@ function closeProfile() {
   profileOpen.value = false
   if (location.hash === PROFILE_HASH) history.back()
 }
+function openSettings() {
+  if (settingsOpen.value) return
+  settingsOpen.value = true
+  if (settingsPage.value) history.pushState(null, '', `${location.pathname}${location.search}${SETTINGS_HASH}`)
+}
+function closeSettings() {
+  if (!settingsOpen.value) return
+  settingsOpen.value = false
+  if (location.hash === SETTINGS_HASH) history.back()
+}
+/** The page takes focus, so Escape, Tab and screen readers start there. */
+const settingsEl = ref<HTMLElement | null>(null)
+watch(settingsEl, (el) => {
+  if (settingsPage.value) el?.focus()
+})
 function onPopState() {
   profileOpen.value = location.hash === PROFILE_HASH
+  settingsOpen.value = location.hash === SETTINGS_HASH
 }
 onMounted(() => window.addEventListener('popstate', onPopState))
 onBeforeUnmount(() => window.removeEventListener('popstate', onPopState))
@@ -340,17 +365,16 @@ function closeNavAfterAction(e: Event) {
   if ((e.target as Element).closest('button')) navOpen.value = false
 }
 
-/** The menu closes on a click outside it or Escape; the settings dialog on Escape. */
+/** The menu closes on a click outside it or Escape; Settings on Escape. */
 const topbar = ref<HTMLElement | null>(null)
-const settingsOpen = ref(false)
 /** From Settings, the difficulty explainer opens in place of the dialog. */
 function showDifficulty() {
-  settingsOpen.value = false
+  closeSettings()
   rulesDialog.value = { tab: 'difficulty' }
 }
 function closeMenus(e: Event) {
   const escape = e instanceof KeyboardEvent && e.key === 'Escape'
-  if (escape && settingsOpen.value) settingsOpen.value = false
+  if (escape && settingsOpen.value) closeSettings()
   else if (navOpen.value && (e instanceof KeyboardEvent ? escape : !topbar.value?.contains(e.target as Node))) navOpen.value = false
 }
 onMounted(() => {
@@ -550,7 +574,7 @@ async function loadLatest() {
           <button v-else-if="account.signedIn.value" class="action action--quiet-light" @click="openProfile()"><MenuIcon name="account" />{{ t('account.open') }}</button>
         </div>
         <div class="topbar__group">
-          <button class="action action--quiet-light" @click="settingsOpen = true"><MenuIcon name="settings" />{{ t('app.settings') }}</button>
+          <button class="action action--quiet-light" @click="openSettings"><MenuIcon name="settings" />{{ t('app.settings') }}</button>
           <button class="action action--quiet-light" @click="rulesDialog = { tab: 'rules' }"><MenuIcon name="rules" />{{ t('app.howToPlay') }}</button>
           <button class="action action--quiet-light" @click="feedbackOpen = true"><MenuIcon name="feedback" />{{ t('feedback.open') }}</button>
           <button v-if="canInstall" class="action action--quiet-light" @click="installApp"><MenuIcon name="install" />{{ t('app.install') }}</button>
@@ -685,9 +709,23 @@ async function loadLatest() {
 
     <ProfilePage v-if="profileOpen" @save="profileSaved" @close="closeProfile" />
 
-    <div v-if="settingsOpen" class="result" role="dialog" aria-modal="true" aria-labelledby="settings-title" @click.self="settingsOpen = false">
+    <!-- Settings: a dialog on computers, a full-screen page on phones and tablets. -->
+    <div
+      v-if="settingsOpen"
+      ref="settingsEl"
+      class="result"
+      :class="{ 'settings-page': settingsPage }"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-title"
+      tabindex="-1"
+      @click.self="settingsPage || closeSettings()"
+    >
       <div class="result__card settings">
-        <h2 id="settings-title">{{ t('app.settings') }}</h2>
+        <div class="settings__bar">
+          <button v-if="settingsPage" type="button" class="action" @click="closeSettings">← {{ t('profile.back') }}</button>
+          <h2 id="settings-title">{{ t('app.settings') }}</h2>
+        </div>
         <div class="settings__list">
           <label v-if="!atTable" class="select">
             <span>{{ t('app.rules') }}</span>
@@ -699,7 +737,7 @@ async function loadLatest() {
           </label>
           <div class="select">
             <span>{{ t('house.title') }}</span>
-            <button type="button" class="action" @click="houseOpen = true; settingsOpen = false">
+            <button type="button" class="action" @click="houseOpen = true; closeSettings()">
               {{ houseChanges === 0 ? t('house.standard') : t('house.changes', { n: houseChanges }) }} · {{ t('house.change') }}
             </button>
           </div>
@@ -785,8 +823,8 @@ async function loadLatest() {
             <button class="action action--quiet-light" :disabled="updating" @click="loadLatest"><MenuIcon name="loadLatest" />{{ updating ? t('app.loadingLatest') : t('app.loadLatest') }}</button>
           </div>
         </div>
-        <div class="profile__buttons">
-          <button type="button" class="action action--primary" @click="settingsOpen = false">{{ t('app.done') }}</button>
+        <div v-if="!settingsPage" class="profile__buttons">
+          <button type="button" class="action action--primary" @click="closeSettings">{{ t('app.done') }}</button>
         </div>
       </div>
     </div>

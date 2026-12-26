@@ -1762,6 +1762,52 @@ body {
   gap: 8px;
 }
 
+/* Phones and tablets: Settings fills the screen and scrolls as a page, its bar staying in reach. */
+.result.settings-page {
+  display: block;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  /* Like the profile page: lost-connection and pause dialogs still show above it. */
+  z-index: 9;
+}
+
+.result.settings-page:focus {
+  outline: none;
+}
+
+.settings-page .settings {
+  width: min(640px, 100%);
+  max-height: none;
+  margin: 0 auto;
+  padding: 0 16px max(32px, env(safe-area-inset-bottom));
+  overflow: visible;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.settings-page .settings__bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  /* Edge to edge, so nothing shows beside it as the list scrolls under. */
+  margin: 0 -16px;
+  padding: 12px 16px;
+  background: var(--bg);
+}
+
+.settings-page .settings__list select {
+  max-width: 75%;
+}
+
+.settings-page .settings__bar .action {
+  align-self: center;
+}
+
 /* ---- Switch ---- */
 
 .toggle {
