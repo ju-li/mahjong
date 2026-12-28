@@ -1,6 +1,6 @@
 import { computed, ref, watch } from 'vue'
 import { isRuleSet, normalizeHouseRules, RULE_SETS, type HouseRulesFor, type RuleConfig, type RuleSet } from '@mahjong/engine'
-import type { Difficulty } from '@mahjong/bots'
+import { LEGACY_LEVELS, legacyLevel, normalizeLevels, type BotLevel } from '@mahjong/bots'
 import { DEFAULT_TERMS, normalizeTerms, type Terms } from '../i18n/terms'
 
 /**
@@ -20,7 +20,6 @@ export const RULE_OPTIONS = [
   { id: 'riichi', playable: false },
   { id: 'taiwan', playable: false },
 ] as const
-const DIFFICULTIES: readonly Difficulty[] = ['beginner', 'easy', 'medium', 'hard']
 
 /** Scales every text size in the app (see the type scale in style.css). */
 export const TEXT_SIZE_OPTIONS = ['normal', 'large', 'larger'] as const
@@ -37,7 +36,10 @@ export type Settings = {
   sound: boolean
   voice: boolean
   voiceChat: boolean
-  difficulty: Difficulty
+  /** Level of each solo bot: Bot 1, 2 and 3. */
+  botLevels: BotLevel[]
+  /** After each solo match, move one bot's level by how it went. */
+  autoLevel: boolean
   rules: RuleSet
   house: HouseByRules
   textSize: TextSize
@@ -56,7 +58,8 @@ export const DEFAULTS: Settings = {
   sound: true,
   voice: true,
   voiceChat: true,
-  difficulty: 'easy',
+  botLevels: [LEGACY_LEVELS.easy, LEGACY_LEVELS.easy, LEGACY_LEVELS.easy],
+  autoLevel: true,
   rules: 'mcr',
   house: standardHouseByRules(),
   textSize: 'normal',
@@ -81,14 +84,16 @@ function read(key: string): Record<string, unknown> | null {
 
 /** Valid settings from anything stored or synced; each bad or missing field falls back to its default. */
 export function normalizeSettings(raw: Record<string, unknown> | null): Settings {
-  const difficulty = raw?.difficulty
+  // Settings from before bots had levels carry one named difficulty for all three.
+  const named = legacyLevel(raw?.difficulty)
   const rules = raw?.rules
   return {
     claimSeconds: CLAIM_TIMER_OPTIONS.includes(raw?.claimSeconds as ClaimSeconds) ? (raw!.claimSeconds as ClaimSeconds) : DEFAULTS.claimSeconds,
     sound: typeof raw?.sound === 'boolean' ? raw.sound : DEFAULTS.sound,
     voice: typeof raw?.voice === 'boolean' ? raw.voice : DEFAULTS.voice,
     voiceChat: typeof raw?.voiceChat === 'boolean' ? raw.voiceChat : DEFAULTS.voiceChat,
-    difficulty: DIFFICULTIES.includes(difficulty as Difficulty) ? (difficulty as Difficulty) : DEFAULTS.difficulty,
+    botLevels: normalizeLevels(raw?.botLevels, named === null ? DEFAULTS.botLevels : [named, named, named]),
+    autoLevel: typeof raw?.autoLevel === 'boolean' ? raw.autoLevel : DEFAULTS.autoLevel,
     rules: isRuleSet(rules) ? rules : DEFAULTS.rules,
     house: normalizeHouseByRules(raw?.house),
     textSize: TEXT_SIZE_OPTIONS.includes(raw?.textSize as TextSize) ? (raw!.textSize as TextSize) : DEFAULTS.textSize,
@@ -112,7 +117,10 @@ const sound = ref(initial.sound)
 const voice = ref(initial.voice)
 /** Other players' push-to-talk memos play at online tables. */
 const voiceChat = ref(initial.voiceChat)
-const difficulty = ref<Difficulty>(initial.difficulty)
+/** Level of each solo bot (players 1–3); a change applies from that bot's next move. */
+const botLevels = ref<BotLevel[]>(initial.botLevels)
+/** After each solo match, one bot moves a level: up if you won, down if you lost. */
+const autoLevel = ref(initial.autoLevel)
 /** Rule set for new matches; a match in progress keeps the rules it started with. */
 const rules = ref<RuleSet>(initial.rules)
 /** House rules for new matches and the tables this player hosts, per rule set. */
@@ -133,7 +141,8 @@ function current(): Settings {
     sound: sound.value,
     voice: voice.value,
     voiceChat: voiceChat.value,
-    difficulty: difficulty.value,
+    botLevels: botLevels.value,
+    autoLevel: autoLevel.value,
     rules: rules.value,
     house: house.value,
     textSize: textSize.value,
@@ -144,7 +153,7 @@ function current(): Settings {
 }
 
 watch(
-  [claimSeconds, sound, voice, voiceChat, difficulty, rules, house, textSize, tileSize, oneTapDiscard, terms, needsOnboarding],
+  [claimSeconds, sound, voice, voiceChat, botLevels, autoLevel, rules, house, textSize, tileSize, oneTapDiscard, terms, needsOnboarding],
   () => {
     if (needsOnboarding.value) return
     try {
@@ -183,7 +192,8 @@ export function useSettings() {
     sound.value = next.sound
     voice.value = next.voice
     voiceChat.value = next.voiceChat
-    difficulty.value = next.difficulty
+    botLevels.value = [...next.botLevels]
+    autoLevel.value = next.autoLevel
     rules.value = next.rules
     house.value = next.house
     textSize.value = next.textSize
@@ -191,5 +201,5 @@ export function useSettings() {
     oneTapDiscard.value = next.oneTapDiscard
     terms.value = next.terms
   }
-  return { claimSeconds, sound, voice, voiceChat, difficulty, rules, house, ruleConfig, textSize, tileSize, oneTapDiscard, terms, needsOnboarding, finishOnboarding, apply, current }
+  return { claimSeconds, sound, voice, voiceChat, botLevels, autoLevel, rules, house, ruleConfig, textSize, tileSize, oneTapDiscard, terms, needsOnboarding, finishOnboarding, apply, current }
 }

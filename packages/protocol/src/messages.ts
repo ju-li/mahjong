@@ -1,4 +1,4 @@
-import type { Difficulty } from '@mahjong/bots'
+import type { BotLevel, Difficulty } from '@mahjong/bots'
 import type { Action, HouseRules, Player, PlayerView, RuleSet } from '@mahjong/engine'
 
 /** Name of the Colyseus room type every table uses. */
@@ -49,7 +49,8 @@ export type TableSettings = {
    * next hand (each hand's view carries the rules it is played with).
    */
   house: HouseRules
-  difficulty: Difficulty
+  /** Level (1–20) of the bot that plays each player's seat when nobody sits there. The host can change it any time. */
+  botLevels: BotLevel[]
   claimSeconds: OnlineClaimSeconds
   /** Players may send voice memos. The host can switch it during a match too. */
   voiceChat: boolean
@@ -298,7 +299,10 @@ export type SoloResult = {
   rules: RuleSet
   /** House rules the match started with (absent from older builds: standard). */
   house?: HouseRules
-  difficulty: Difficulty
+  /** Levels of the three bots, players 1–3, as the match ended. */
+  botLevels?: BotLevel[]
+  /** What apps from before levels send instead. */
+  difficulty?: Difficulty
   /** Match seed: with the account, identifies the match so it is saved once. */
   seed: number
   /** Milliseconds since the epoch. */
@@ -316,6 +320,8 @@ export type MatchPlayerSummary = {
   name: string
   avatar: number | null
   bot: boolean
+  /** A bot's level; null for people, and for online matches from before levels. */
+  level: BotLevel | null
   userId: string | null
   score: number
   placement: number
@@ -327,7 +333,6 @@ export type MatchSummary = {
   rules: RuleSet
   /** House rules the match started with. */
   house: HouseRules
-  difficulty: Difficulty | null
   rated: boolean
   endedAt: number
   /** Which player you were. */
@@ -357,6 +362,10 @@ export type RuleStats = {
 }
 
 export type SoloStats = {
+  /** Matches whose bots' average level, rounded, is in this range. */
+  minLevel: BotLevel
+  maxLevel: BotLevel
+  /** The range's old name, for apps from before levels. */
   difficulty: Difficulty
   matches: number
   firsts: number

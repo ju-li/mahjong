@@ -42,8 +42,8 @@ watch(social.connected, (on) => on && !stats.value && load())
         <p v-if="o.matches > 0 && !o.rank" class="result__note">{{ t('stats.rankHint', { n: LEADERBOARD_MIN_MATCHES }) }}</p>
       </section>
       <p v-if="stats.solo.length === 0" class="result__note">{{ t('stats.noSolo') }}</p>
-      <section v-for="s in stats.solo" :key="s.difficulty" class="stats__card">
-        <h3>{{ t('stats.solo', { level: t(`level.${s.difficulty}`) }) }}</h3>
+      <section v-for="s in stats.solo" :key="s.minLevel" class="stats__card">
+        <h3>{{ t('stats.solo', { level: t('level.range', { from: s.minLevel, to: s.maxLevel }) }) }}</h3>
         <dl class="stats__grid">
           <div><dt>{{ t('stats.matches') }}</dt><dd>{{ s.matches }}</dd></div>
           <div><dt>{{ t('stats.firstRate') }}</dt><dd>{{ percent(s.firsts, s.matches) }}</dd></div>

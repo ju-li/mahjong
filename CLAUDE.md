@@ -17,7 +17,7 @@ Server tests need no DB setup: `apps/server/src/db/testDb.ts` starts migrated PG
 
 # SPEC.md
 
-`SPEC.md` = source of truth for behaviour: §C constraints, §I interfaces (APIs, wire messages, DB schema, UI), §V numbered invariants, §T tasks, §B bugs. Written in compressed "caveman" notation (`⊥` = never/not, `!` = must, `∀`, `∴`). `ck:spec`, `ck:build`, `ck:check`, `ck:backprop` skills operate on it. Behaviour change → update SPEC.md with code. Tests cite invariants (`V1`, `V33`…). `docs/backend.md` = backend decision record; `docs/house-rules.md` = house-rules plan.
+`SPEC.md` = source of truth for behaviour: §C constraints, §I interfaces (APIs, wire messages, DB schema, UI), §V numbered invariants, §T tasks, §B bugs. Written in compressed "caveman" notation (`⊥` = never/not, `!` = must, `∀`, `∴`). `ck:spec`, `ck:build`, `ck:check`, `ck:backprop` skills operate on it. Behaviour change → update SPEC.md with code. Tests cite invariants (`V1`, `V33`…). `docs/backend.md` = backend decision record; `docs/house-rules.md` = house-rules plan; `docs/bot-levels.md` = bot level table (test keeps it equal to `packages/bots/src/levels.ts`).
 
 # Architecture
 

@@ -74,10 +74,10 @@ describe('migrateToLatest', () => {
 
     const db = createDb(url, 1)
     try {
-      expect(await migrateToLatest(db)).toEqual({ moved: [...LEGACY_PUBLIC_TABLES], applied: ['0005_live_tables'] })
+      expect(await migrateToLatest(db)).toEqual({ moved: [...LEGACY_PUBLIC_TABLES], applied: ['0005_live_tables', '0006_bot_levels'] })
       expect(await tables(db)).toEqual({ mahjong: GAME_TABLES, public: ['users'] })
       expect(await relations(db, ['i'])).toEqual({ mahjong: [...indexesBefore, 'live_tables_pkey'].sort(), public: ['users_pkey'] })
-      expect((await sql`select name from mahjong.kysely_migration order by name`.execute(db)).rows).toEqual([...applied.map(({ name }) => ({ name })), { name: '0005_live_tables' }])
+      expect((await sql`select name from mahjong.kysely_migration order by name`.execute(db)).rows).toEqual([...applied.map(({ name }) => ({ name })), { name: '0005_live_tables' }, { name: '0006_bot_levels' }])
       expect((await sql<{ rls: boolean }>`select relrowsecurity as rls from pg_class where oid = 'public.users'::regclass`.execute(db)).rows).toEqual([{ rls: true }])
       expect((await sql`select id from public.users`.execute(db)).rows).toEqual([{ id: 'logto-user' }])
       expect((await getProfile(db, 'a'))?.name).toBe('Ann')

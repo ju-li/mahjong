@@ -2,10 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { houseDiff, isRuleSet, isStandard, sameConfig, type HouseRules, type RuleConfig } from '@mahjong/engine'
 import type { TableSettings } from '@mahjong/protocol'
-import type { Difficulty } from '@mahjong/bots'
+import { withLevel, type BotLevel } from '@mahjong/bots'
 import FeedbackDialog from './components/FeedbackDialog.vue'
 import FriendsDialog from './components/FriendsDialog.vue'
 import MenuIcon from './components/MenuIcon.vue'
+import LevelSelect from './components/LevelSelect.vue'
 import Lobby from './components/Lobby.vue'
 import MatchScreen from './components/MatchScreen.vue'
 import Onboarding, { type OnboardingChoice } from './components/Onboarding.vue'
@@ -44,9 +45,7 @@ const { t, toggle, locale, isZh } = useI18n()
 /** Rules dialog (how to play + fan list tabs); `focus` is the fan to show on the fan list. */
 const rulesDialog = ref<{ tab: RulesTab; focus?: string } | null>(null)
 
-const LEVELS: Difficulty[] = ['beginner', 'easy', 'medium', 'hard']
-
-const { claimSeconds, sound, voice, voiceChat, textSize, tileSize, oneTapDiscard, needsOnboarding, finishOnboarding, rules: preferredRules, house: preferredHouse, ruleConfig, terms } = useSettings()
+const { claimSeconds, sound, voice, voiceChat, textSize, tileSize, oneTapDiscard, botLevels, autoLevel, needsOnboarding, finishOnboarding, rules: preferredRules, house: preferredHouse, ruleConfig, terms } = useSettings()
 const online = useOnline()
 const { snapshot, isHost, link } = online
 /** At an online table (lobby or match); the solo match waits meanwhile. */
@@ -60,9 +59,11 @@ const onSettingsPageChange = () => void (settingsPage.value = settingsPageQuery.
 onMounted(() => settingsPageQuery.addEventListener('change', onSettingsPageChange))
 onBeforeUnmount(() => settingsPageQuery.removeEventListener('change', onSettingsPageChange))
 const settingsOpen = ref(location.hash === SETTINGS_HASH)
-// Solo play waits while you are at an online table, or a page (your profile, Settings) hides the table.
-const solo = useMatch(computed(() => atTable.value || profileOpen.value || (settingsOpen.value && settingsPage.value)))
-const { difficulty, rules, resumed, inProgress, startNewMatch, keepGoing } = solo
+/** Another player's card (by player index): a bot's level, or a person to add as a friend (online). */
+const playerCard = ref<number | null>(null)
+// Solo play waits while you are at an online table, a page (your profile, Settings) hides the table, or a bot's card is open.
+const solo = useMatch(computed(() => atTable.value || profileOpen.value || playerCard.value !== null || (settingsOpen.value && settingsPage.value)))
+const { rules, resumed, inProgress, startNewMatch, keepGoing, nextLevelChange } = solo
 /** The match on screen. */
 const source = computed(() => (atTable.value ? online.source : solo))
 const view = computed(() => source.value.view.value)
@@ -121,9 +122,16 @@ const friendsLabel = computed(() => {
 const onlineFriends = computed(() => social.friends.value?.friends.some((f) => f.state === 'friend' && f.online) ?? false)
 const incomingRequests = computed(() => social.friends.value?.friends.filter((f) => f.state === 'incoming').length ?? 0)
 
-/** Another player's card at an online table (by player index), to add them as a friend. */
-const playerCard = ref<number | null>(null)
 const cardSlot = computed(() => (playerCard.value === null ? null : (snapshot.value?.players[playerCard.value] ?? null)))
+/** Sitting down at a table, or leaving it, closes the card: its player is someone else there. */
+watch(atTable, () => (playerCard.value = null))
+/** Set the level of the bot playing a player's seat, from its next move. */
+function setBotLevel(player: number, level: BotLevel) {
+  if (snapshot.value) online.configure({ botLevels: withLevel(snapshot.value.settings.botLevels, player, level) })
+  else botLevels.value = withLevel(botLevels.value, player - 1, level)
+}
+/** The level all solo bots share, or null if they differ. */
+const sharedLevel = computed(() => (botLevels.value.every((l) => l === botLevels.value[0]) ? botLevels.value[0]! : null))
 
 /** Short messages at the bottom of the screen, e.g. after opening a friend invite link. */
 const toasts = useToasts()
@@ -367,9 +375,10 @@ function closeNavAfterAction(e: Event) {
 
 /** The menu closes on a click outside it or Escape; Settings on Escape. */
 const topbar = ref<HTMLElement | null>(null)
-/** From Settings, the difficulty explainer opens in place of the dialog. */
+/** From Settings or a bot's card, the difficulty explainer opens in place of the dialog. */
 function showDifficulty() {
   closeSettings()
+  playerCard.value = null
   rulesDialog.value = { tab: 'difficulty' }
 }
 function closeMenus(e: Event) {
@@ -443,7 +452,8 @@ function captureFeedback() {
       rules: preferredRules.value,
       house: preferredHouse.value,
       terms: terms.value,
-      difficulty: difficulty.value,
+      botLevels: botLevels.value,
+      autoLevel: autoLevel.value,
       claimSeconds: claimSeconds.value,
       sound: sound.value,
       voice: voice.value,
@@ -463,7 +473,7 @@ function captureFeedback() {
     const { token: _token, ...seen } = s
     return { app, game: { mode: 'online', snapshot: seen }, tableCode: s.code }
   }
-  return { app, game: { mode: 'solo', difficulty: difficulty.value, ...solo.debugState() } }
+  return { app, game: { mode: 'solo', botLevels: botLevels.value, ...solo.debugState() } }
 }
 
 /** Install as an app; iOS has no prompt, so explain the Share menu route instead. */
@@ -601,7 +611,6 @@ async function loadLatest() {
       :key="`online:${snapshot!.code}`"
       :source="online.source"
       :openable="true"
-      @new-match="onlineMatchDone"
       @explain="(id: string) => (rulesDialog = { tab: 'fans', focus: id })"
       @edit-profile="openProfile()"
       @open-player="(p: number) => (playerCard = p)"
@@ -625,11 +634,27 @@ async function loadLatest() {
     <MatchScreen
       v-else
       :source="solo"
-      @new-match="startNewMatch()"
-      @keep-going="keepGoing()"
+      :openable="true"
       @explain="(id: string) => (rulesDialog = { tab: 'fans', focus: id })"
       @edit-profile="openProfile()"
-    />
+      @open-player="(p: number) => (playerCard = p)"
+    >
+      <template #matchEnd>
+        <label class="auto-level">
+          <input v-model="autoLevel" type="checkbox" />
+          <span>
+            {{ t('autoLevel.label') }}
+            <small v-if="nextLevelChange" :class="{ 'is-off': !autoLevel }">
+              {{ t(nextLevelChange.to > nextLevelChange.from ? 'autoLevel.up' : 'autoLevel.down', { name: t('player.bot', { n: nextLevelChange.index + 1 }), from: nextLevelChange.from, to: nextLevelChange.to }) }}
+            </small>
+          </span>
+        </label>
+        <div class="summary__choices">
+          <button class="action action--primary summary__continue" autofocus @click="keepGoing()">{{ t('result.keepGoing') }}</button>
+          <button class="action summary__continue" @click="startNewMatch()">{{ t('result.newMatch') }}</button>
+        </div>
+      </template>
+    </MatchScreen>
 
     <!-- Just restored after a server restart: play waits a moment for everyone to reconnect. -->
     <div v-if="atTable && link === 'up' && waitingFor" class="result" role="status" aria-labelledby="back-title">
@@ -743,10 +768,18 @@ async function loadLatest() {
           </div>
           <label v-if="!atTable" class="select">
             <span>{{ t('app.bots') }}</span>
-            <select v-model="difficulty" :aria-label="t('app.botDifficulty')">
-              <option v-for="l in LEVELS" :key="l" :value="l">{{ t(`level.${l}`) }}</option>
-            </select>
+            <LevelSelect :level="sharedLevel" :label="t('level.all')" @change="(l) => (botLevels = botLevels.map(() => l))" />
           </label>
+          <template v-if="!atTable">
+            <label v-for="(level, i) in botLevels" :key="i" class="select settings__sub">
+              <span>{{ t('player.bot', { n: i + 1 }) }}</span>
+              <LevelSelect :level="level" :label="t('level.of', { name: t('player.bot', { n: i + 1 }) })" @change="(l) => (botLevels = withLevel(botLevels, i, l))" />
+            </label>
+            <label class="select toggle">
+              <span class="toggle__label">{{ t('autoLevel.label') }}</span>
+              <input v-model="autoLevel" class="toggle__input" type="checkbox" role="switch" />
+            </label>
+          </template>
           <button v-if="!atTable" type="button" class="linklike settings__help" @click="showDifficulty">{{ t('difficulty.explain') }}</button>
           <label v-if="!atTable" class="select">
             <span>{{ t('app.claimTimer') }}</span>
@@ -831,13 +864,29 @@ async function loadLatest() {
     <FriendsDialog v-if="friendsOpen" :table-code="snapshot?.code ?? null" @join="joinFriendTable" @play-with="playWithFriend" @close="friendsOpen = false" />
 
     <PlayerCard
-      v-if="cardSlot && playerCard !== null"
+      v-if="atTable && cardSlot && playerCard !== null"
       :name="online.playerNames.value[playerCard] ?? ''"
       :avatar="cardSlot.avatar"
       :user-id="cardSlot.userId"
       :bot="cardSlot.name === null"
       :can-remove="isHost && cardSlot.name !== null && playerCard !== snapshot?.you"
+      :level="online.source.botLevels.value[playerCard]"
+      :can-set-level="isHost"
+      @level="(l) => setBotLevel(playerCard!, l)"
+      @explain-levels="showDifficulty"
       @remove="removePlayer(playerCard)"
+      @close="playerCard = null"
+    />
+    <PlayerCard
+      v-else-if="!atTable && playerCard !== null"
+      :name="t('player.bot', { n: playerCard })"
+      :avatar="null"
+      :user-id="null"
+      :bot="true"
+      :level="solo.botLevels.value[playerCard]"
+      :can-set-level="true"
+      @level="(l) => setBotLevel(playerCard!, l)"
+      @explain-levels="showDifficulty"
       @close="playerCard = null"
     />
 

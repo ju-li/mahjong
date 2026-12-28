@@ -24,6 +24,7 @@ import {
   type Player,
   type Seat,
 } from '@mahjong/engine'
+import { levelChange, withLevel } from '@mahjong/bots'
 import { handSummaries } from '@mahjong/protocol'
 import { track } from './analytics'
 import { BotClient } from './botClient'
@@ -48,7 +49,7 @@ const QUICK_DELAY_MS = 120
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /**
- * Difficulty and preferred rules live in settings; older saves also carry a `difficulty` field, now ignored.
+ * Bot levels and preferred rules live in settings; older saves also carry a `difficulty` field, now ignored.
  * `handLog` is every action of the hand in play (absent in older saves), so a bug report can replay it.
  */
 type Saved = { match: Match; handLog?: Action[]; startedAt?: number }
@@ -92,7 +93,7 @@ function randomSeed(): number {
 export function useMatch(paused: Readonly<Ref<boolean>> = ref(false)) {
   const bots = new BotClient()
   const saved = load()
-  const { claimSeconds, difficulty, rules: preferredRules, house: preferredHouse, ruleConfig: preferredConfig, needsOnboarding } = useSettings()
+  const { claimSeconds, botLevels, autoLevel, rules: preferredRules, house: preferredHouse, ruleConfig: preferredConfig, needsOnboarding } = useSettings()
   const { t } = useI18n()
   const match = shallowRef<Match>(saved?.match ?? newMatch(randomSeed(), preferredConfig.value))
   /** Actions applied in the hand in play; null if it was restored from a save that didn't keep them. */
@@ -156,7 +157,7 @@ export function useMatch(paused: Readonly<Ref<boolean>> = ref(false)) {
       enqueueResult({
         rules: complete.rules,
         house: complete.history[0]?.house ?? houseOf(complete),
-        difficulty: difficulty.value,
+        botLevels: [...botLevels.value],
         seed: complete.seed,
         startedAt,
         endedAt: Date.now(),
@@ -205,7 +206,7 @@ export function useMatch(paused: Readonly<Ref<boolean>> = ref(false)) {
           bots.decide({
             view: viewFor(s, botSeat),
             legal,
-            difficulty: difficulty.value,
+            level: botLevels.value[playerAt(match.value, botSeat) - 1]!,
             seed: (s.seed ^ Math.imul(step + 1, 2654435761)) >>> 0,
           }),
           sleep(quick ? QUICK_DELAY_MS : BOT_DELAY_MS),
@@ -247,8 +248,20 @@ export function useMatch(paused: Readonly<Ref<boolean>> = ref(false)) {
   /** Rules for the match's next hands. */
   const config = computed<RuleConfig>(() => ({ rules: match.value.rules, house: houseOf(match.value) }))
 
+  /** The bot level this finished match would change: one bot up if you came out ahead, down if behind. */
+  const nextLevelChange = computed(() => {
+    const complete = finished.value ? completedMatch(match.value) : null
+    return complete && levelChange(botLevels.value, matchPoints(complete)[HUMAN_PLAYER]!)
+  })
+  /** Leaving a finished match for the next one: adjust the bots, if the player lets the app do that. */
+  function adjustLevels(): void {
+    const change = nextLevelChange.value
+    if (autoLevel.value && change) botLevels.value = withLevel(botLevels.value, change.index, change.to)
+  }
+
   /** Start a fresh match under the preferred rules, or under others given (which become the preferred ones). */
   function startNewMatch(next: RuleConfig = preferredConfig.value): void {
+    adjustLevels()
     preferredRules.value = next.rules
     preferredHouse.value = { ...preferredHouse.value, [next.rules]: normalizeHouseRules(next.rules, next.house) }
     handLog = []
@@ -259,6 +272,7 @@ export function useMatch(paused: Readonly<Ref<boolean>> = ref(false)) {
 
   /** After the last hand: another match with the same rules, carrying the totals over. */
   function keepGoing(): void {
+    adjustLevels()
     const scores = settledScores(match.value)
     handLog = []
     startedAt = Date.now()
@@ -304,13 +318,14 @@ export function useMatch(paused: Readonly<Ref<boolean>> = ref(false)) {
     house,
     claimRemaining,
     matchOver,
+    botLevels: computed(() => [null, ...botLevels.value]),
     act,
     continueToNextHand,
   }
 
   return {
     ...source,
-    difficulty,
+    nextLevelChange,
     inProgress,
     onBreak,
     pause: () => void (onBreak.value = true),

@@ -307,6 +307,7 @@ export function useOnline() {
     house: computed(() => view.value?.house ?? houseOf({ rules: snapshot.value?.settings.rules ?? 'mcr' })),
     claimRemaining,
     matchOver: computed(() => match.value?.over ?? false),
+    botLevels: computed(() => snapshot.value?.players.map((p, i) => (p.name === null ? (snapshot.value!.settings.botLevels[i] ?? null) : null)) ?? []),
     readiness: computed((): Readiness | null => {
       const s = snapshot.value
       const m = match.value

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { DIFFICULTIES, type Difficulty } from '@mahjong/bots'
+import { withLevel, type BotLevel } from '@mahjong/bots'
 import { houseDiff, isRuleSet } from '@mahjong/engine'
 import { ONLINE_CLAIM_SECONDS, type Snapshot, type TableSettings } from '@mahjong/protocol'
 import ChatSwitches from './ChatSwitches.vue'
+import LevelSelect from './LevelSelect.vue'
 import HouseSummary from './house/HouseSummary.vue'
 import MenuIcon from './MenuIcon.vue'
 import { avatarSvg } from '../game/avatar'
@@ -41,6 +42,11 @@ function onRules(e: Event) {
   const value = (e.target as HTMLSelectElement).value
   if (isRuleSet(value)) emit('configure', { rules: value })
 }
+
+/** The level of the bot that plays seat `i` while nobody sits there. */
+function setLevel(i: number, level: BotLevel) {
+  emit('configure', { botLevels: withLevel(props.snapshot.settings.botLevels, i, level) })
+}
 </script>
 
 <template>
@@ -65,6 +71,12 @@ function onRules(e: Event) {
         </button>
         <template v-else>
           <span class="lobby__name">{{ t('lobby.emptySeat') }}</span>
+          <LevelSelect
+            :level="snapshot.settings.botLevels[i]!"
+            :disabled="!isHost"
+            :label="t('level.of', { name: t('lobby.seatN', { n: i + 1 }) })"
+            @change="(level) => setLevel(i, level)"
+          />
         </template>
         <span v-if="i === snapshot.host" class="lobby__tag">{{ t('lobby.host') }}</span>
         <span v-if="i === snapshot.you" class="lobby__tag lobby__tag--you">{{ t('lobby.you') }}</span>
@@ -96,17 +108,6 @@ function onRules(e: Event) {
         </button>
       </div>
       <HouseSummary v-if="houseChanges > 0" :config="config" only-changes />
-      <label class="select">
-        <span>{{ t('app.bots') }}</span>
-        <select
-          :value="snapshot.settings.difficulty"
-          :disabled="!isHost"
-          :aria-label="t('app.botDifficulty')"
-          @change="emit('configure', { difficulty: ($event.target as HTMLSelectElement).value as Difficulty })"
-        >
-          <option v-for="l in DIFFICULTIES" :key="l" :value="l">{{ t(`level.${l}`) }}</option>
-        </select>
-      </label>
       <label class="select">
         <span>{{ t('app.claimTimer') }}</span>
         <select

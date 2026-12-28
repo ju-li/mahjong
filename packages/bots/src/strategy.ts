@@ -12,11 +12,13 @@ import {
   type Tile,
   type ViewMeld,
 } from '@mahjong/engine'
-import type { BotRequest, Difficulty } from './protocol'
+import { oddsOf } from './levels'
+import type { BotRequest } from './protocol'
 
 /**
  * Bot decisions. Bots see only their `PlayerView` and the engine's legal actions, and every
- * rule question (shanten, waits, scoring) is answered by the engine.
+ * rule question (shanten, waits, scoring) is answered by the engine. All levels share one
+ * strategy; the level decides how often a bot strays from its best move (`levels.ts`).
  */
 
 const KINDS = 34
@@ -27,7 +29,6 @@ const WIND_INDEX = { E: 27, S: 28, W: 29, N: 30 } as const
 type Ctx = {
   view: PlayerView
   seat: Seat
-  difficulty: Difficulty
   rand: () => number
   /** Copies of each kind this seat cannot see (still in the wall or other hands). */
   unseen: number[]
@@ -45,7 +46,7 @@ function meldIndex(m: ViewMeld): number {
   return Math.min(...m.tiles!.map((t) => kindIndex(t.kind)))
 }
 
-function makeCtx(req: Pick<BotRequest, 'view' | 'difficulty' | 'seed'>): Ctx {
+function makeCtx(req: Pick<BotRequest, 'view' | 'seed'>): Ctx {
   const { view } = req
   const seat = view.seat
   const visible = countsOf(view.hand)
@@ -55,7 +56,6 @@ function makeCtx(req: Pick<BotRequest, 'view' | 'difficulty' | 'seed'>): Ctx {
   return {
     view,
     seat,
-    difficulty: req.difficulty,
     rand: mulberry32(req.seed),
     unseen: visible.map((v) => Math.max(0, 4 - v)),
     meldCount: ownMelds.length,
@@ -171,7 +171,7 @@ function evaluateDiscards(ctx: Ctx, discards: (Action & { type: 'discard' })[], 
       shanten: sh,
       ukeire: 0,
       valid: 0,
-      potential: ctx.difficulty === 'hard' ? fanPotential(ctx, counts, ctx.ownMelds) : 0,
+      potential: fanPotential(ctx, counts, ctx.ownMelds),
       danger: 0,
       keep: tileKeepValue(counts, k),
     })
@@ -179,10 +179,10 @@ function evaluateDiscards(ctx: Ctx, discards: (Action & { type: 'discard' })[], 
   }
   const best = Math.min(...evals.map((e) => e.shanten))
   for (const e of evals) {
-    if (e.shanten > best + (ctx.difficulty === 'hard' ? 1 : 0)) continue
+    if (e.shanten > best + 1) continue
     counts[e.kind]!--
     e.ukeire = ukeire(ctx, counts, ctx.meldCount, e.shanten)
-    if (e.shanten === 0 && ctx.difficulty !== 'beginner') e.valid = validWaits(ctx, counts, ctx.ownMelds)
+    if (e.shanten === 0) e.valid = validWaits(ctx, counts, ctx.ownMelds)
     counts[e.kind]!++
   }
   return evals
@@ -211,42 +211,32 @@ function threateningSeats(ctx: Ctx): Seat[] {
   return out
 }
 
-function pick<T>(ctx: Ctx, items: T[]): T {
+function pick<T>(ctx: Ctx, items: readonly T[]): T {
   return items[Math.floor(ctx.rand() * items.length)]!
 }
 
-function chooseDiscard(ctx: Ctx, discards: (Action & { type: 'discard' })[]): Action {
-  const counts = countsOf(ctx.view.hand)
-
-  const evals = evaluateDiscards(ctx, discards, counts)
+/** The best discard, or the runner-up if `second` (the same one when there is no other). */
+function chooseDiscard(ctx: Ctx, discards: (Action & { type: 'discard' })[], second: boolean): Action {
+  const evals = evaluateDiscards(ctx, discards, countsOf(ctx.view.hand))
   const bestShanten = Math.min(...evals.map((e) => e.shanten))
 
-  // Easy bots play like medium ones but often make a merely reasonable discard instead of the best;
-  // beginners do so most of the time.
-  const sloppiness = ctx.difficulty === 'beginner' ? 0.6 : ctx.difficulty === 'easy' ? 0.25 : 0
-  if (sloppiness > 0 && ctx.rand() < sloppiness) {
-    return pick(ctx, evals.filter((e) => e.shanten <= bestShanten + 1)).action
-  }
-
-  const threats = ctx.difficulty === 'hard' ? threateningSeats(ctx) : []
+  // Someone looks close to winning and this hand isn't: throw the safest tile.
+  const threats = threateningSeats(ctx)
   if (threats.length > 0 && bestShanten >= 2) {
     for (const e of evals) e.danger = dangerOf(ctx, e.kind, threats)
-    const safest = Math.min(...evals.map((e) => e.danger))
-    const safe = evals.filter((e) => e.danger === safest).sort((a, b) => a.shanten - b.shanten || b.ukeire - a.ukeire)
-    return safe[0]!.action
+    const safest = evals.sort((a, b) => a.danger - b.danger || a.shanten - b.shanten || b.ukeire - a.ukeire)
+    return (second && safest[1] ? safest[1] : safest[0]!).action
   }
 
   const score = (e: DiscardEval) => {
-    // Ready hands that can actually score 8 fan dominate; then speed, then fan potential.
+    // Ready hands that can actually reach the minimum dominate; then speed, then fan potential.
     let v = -e.shanten * 100 + e.ukeire
-    // Beginners chase any ready hand, whether or not it can reach 8 fan.
-    if (e.shanten === 0 && ctx.difficulty !== 'beginner') v += e.valid > 0 ? 200 + e.valid * 4 : -60
-    if (ctx.difficulty === 'hard') v += e.potential * 25
-    return v - e.keep * 0.1
+    if (e.shanten === 0) v += e.valid > 0 ? 200 + e.valid * 4 : -60
+    return v + e.potential * 25 - e.keep * 0.1
   }
   const ranked = evals.filter((e) => e.shanten <= bestShanten + 1).sort((a, b) => score(b) - score(a))
-  const top = ranked.filter((e) => score(e) === score(ranked[0]!))
-  return pick(ctx, top).action
+  if (second && ranked[1]) return ranked[1].action
+  return pick(ctx, ranked.filter((e) => score(e) === score(ranked[0]!))).action
 }
 
 // ---------------------------------------------------------------------------
@@ -298,39 +288,48 @@ function claimWorthIt(ctx: Ctx, action: Action, claimed: number): boolean {
 
   const after = shantenAfterClaim(ctx, used, meld)
   if (after.shanten >= current) return false
-  // Beginners open their hand for any progress, often leaving no route to 8 fan.
-  if (ctx.difficulty === 'beginner') return true
   // Opening the hand loses concealed-hand fan: only do it with a route to 8 fan.
   if (valuable.includes(claimed) && action.type !== 'chow') return true
-  return after.potential >= (ctx.difficulty === 'medium' ? 0.7 : 0.8)
+  return after.potential >= 0.8
 }
 
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
 
+type MoveKind = 'best' | 'second' | 'random'
+
+function rollMove(ctx: Ctx, level: number): MoveKind {
+  const { best, second } = oddsOf(level)
+  const roll = ctx.rand() * 100
+  return roll < best ? 'best' : roll < best + second ? 'second' : 'random'
+}
+
 /**
  * Pick an action for a bot seat. Only `legal` actions are ever returned, and the choice depends
- * only on the request, so the same request always gives the same action.
+ * only on the request, so the same request always gives the same action. Every level takes a win
+ * it is offered; the level's odds apply to everything else.
  */
-export function chooseAction(req: Pick<BotRequest, 'view' | 'legal' | 'difficulty' | 'seed'>): Action {
+export function chooseAction(req: Pick<BotRequest, 'view' | 'legal' | 'level' | 'seed'>): Action {
   const { legal } = req
   if (legal.length === 0) throw new Error('bot asked to act with no legal actions')
+
+  const forced = legal.find((a) => a.type === 'win') ?? legal.find((a) => a.type === 'draw')
+  if (forced) return forced
+
   const ctx = makeCtx(req)
+  const move = rollMove(ctx, req.level)
+  if (move === 'random') return pick(ctx, legal)
+  const second = move === 'second'
+
   const phase = req.view.phase
-
-  const win = legal.find((a) => a.type === 'win')
-  // Beginners always see a self-drawn win but often miss one on a discard.
-  const missesWin = ctx.difficulty === 'beginner' && (phase.kind === 'claim' || phase.kind === 'robKong') && ctx.rand() < 0.4
-  if (win && !missesWin) return win
-  const draw = legal.find((a) => a.type === 'draw')
-  if (draw) return draw
-
   if (phase.kind === 'claim' || phase.kind === 'robKong') {
+    const pass = legal.find((a) => a.type === 'pass')!
+    // The second-best answer to a claim worth making is to let it go.
+    if (second) return pass
     const claimed = kindIndex(phase.tile.kind)
     const options = legal.filter((a) => a.type === 'pung' || a.type === 'kong' || a.type === 'chow')
     const worth = options.filter((a) => claimWorthIt(ctx, a, claimed))
-    const pass = legal.find((a) => a.type === 'pass')!
     if (worth.length === 0) return pass
     // Prefer kong > pung > chow among worthwhile claims.
     const rank = { kong: 0, pung: 1, chow: 2 } as Record<string, number>
@@ -338,23 +337,27 @@ export function chooseAction(req: Pick<BotRequest, 'view' | 'legal' | 'difficult
     return worth[0]!
   }
 
-  // Discard phase: take a concealed/promoted kong when it does not slow the hand.
-  const kongs = legal.filter((a) => a.type === 'kong')
-  if (kongs.length > 0) {
-    const counts = countsOf(req.view.hand)
-    const before = shantenOfCounts(counts, ctx.meldCount)
-    for (const k of kongs) {
-      const ids = k.type === 'kong' ? (k.tileIds ?? []) : []
-      // Promoting a pung never changes the concealed shape.
-      if (ids.length === 1) return k
-      const kind = kindIndex(req.view.hand.find((t) => t.id === ids[0])!.kind)
-      const after = [...counts]
-      after[kind]! -= 4
-      // The hand before the replacement draw, as a 13-tile equivalent.
-      if (shantenOfCounts(after, ctx.meldCount + 1) <= before) return k
-    }
-  }
-
   const discards = legal.filter((a): a is Action & { type: 'discard' } => a.type === 'discard')
-  return discards.length > 0 ? chooseDiscard(ctx, discards) : legal[legal.length - 1]!
+  // Discard phase: take a concealed/promoted kong when it does not slow the hand (second best: don't).
+  const kong = worthwhileKong(ctx, legal)
+  if (kong && (!second || discards.length === 0)) return kong
+  return discards.length > 0 ? chooseDiscard(ctx, discards, second && !kong) : legal[legal.length - 1]!
+}
+
+function worthwhileKong(ctx: Ctx, legal: readonly Action[]): Action | null {
+  const kongs = legal.filter((a) => a.type === 'kong')
+  if (kongs.length === 0) return null
+  const counts = countsOf(ctx.view.hand)
+  const before = shantenOfCounts(counts, ctx.meldCount)
+  for (const k of kongs) {
+    const ids = k.tileIds ?? []
+    // Promoting a pung never changes the concealed shape.
+    if (ids.length === 1) return k
+    const kind = kindIndex(ctx.view.hand.find((t) => t.id === ids[0])!.kind)
+    const after = [...counts]
+    after[kind]! -= 4
+    // The hand before the replacement draw, as a 13-tile equivalent.
+    if (shantenOfCounts(after, ctx.meldCount + 1) <= before) return k
+  }
+  return null
 }

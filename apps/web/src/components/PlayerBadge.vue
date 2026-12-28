@@ -11,9 +11,11 @@ defineProps<{
   active: boolean
   /** Their voice memo is playing. */
   speaking?: boolean
+  /** A bot's level, as shown. */
+  level?: string
   /** Your own badge: a button that opens your profile. */
   editLabel?: string
-  /** Someone else's badge at an online table: a button that opens their player card. */
+  /** Someone else's badge: a button that opens their player card. */
   openLabel?: string
 }>()
 defineEmits<{ edit: []; open: [] }>()
@@ -41,6 +43,7 @@ defineEmits<{ edit: []; open: [] }>()
     </div>
     <div class="badge__text">
       <span class="badge__name">{{ name }}</span>
+      <span v-if="level" class="badge__level">{{ level }}</span>
       <strong class="badge__score" :class="{ pos: score > 0, neg: score < 0 }">{{ score }}</strong>
     </div>
     <span v-if="editLabel || openLabel" class="visually-hidden">{{ editLabel ?? openLabel }}</span>
