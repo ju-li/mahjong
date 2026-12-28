@@ -519,6 +519,13 @@ body {
   color: #ffc1b8;
 }
 
+/* A bot's level. */
+.badge__level {
+  font-size: var(--fs-xs);
+  color: var(--felt-muted);
+  white-space: nowrap;
+}
+
 /* ---- Reactions (online): emoji menu around your face, and emoji floating up from a sender ---- */
 
 .react-menu__row,
@@ -1742,6 +1749,10 @@ body {
 .settings__list select {
   min-width: 0;
   max-width: 60%;
+}
+
+.settings__list .settings__sub {
+  padding-left: 16px;
 }
 
 .settings__help {
@@ -3196,6 +3207,11 @@ body {
   outline: 2px solid var(--felt-glow);
 }
 
+.lobby__seats select {
+  font: inherit;
+  font-style: normal;
+}
+
 .lobby__name {
   flex: 1;
   min-width: 0;
@@ -3740,6 +3756,71 @@ body {
 
 .player-card {
   width: min(380px, 100%);
+}
+
+.level-picker {
+  display: grid;
+  gap: 10px;
+  text-align: center;
+}
+
+.level-picker__value {
+  font-size: var(--fs-lg);
+}
+
+.level-picker__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.level-picker__row input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  accent-color: var(--felt-glow);
+}
+
+.level-picker__row .action {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.level-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.level-table :is(th, td) {
+  padding: 4px 8px;
+  text-align: right;
+  border-bottom: 1px solid var(--tile-edge);
+}
+
+/* The box on the final score that lets the app adjust the bots. */
+.auto-level {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.auto-level input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
+
+.auto-level small {
+  display: block;
+  color: var(--felt-muted);
+}
+
+.auto-level small.is-off {
+  text-decoration: line-through;
 }
 
 .player-card__state {

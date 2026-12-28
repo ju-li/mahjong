@@ -42,7 +42,7 @@ export type MatchesTable = {
   id: string
   kind: 'online' | 'solo'
   rule_set: RuleSet
-  /** Bot difficulty of a solo match. */
+  /** Named difficulty of the bots in a solo match from before levels (`match_players.bot_level`). */
   difficulty: string | null
   /** Changed ratings (online matches with ≥ 2 full-match signed-in players). */
   rated: boolean
@@ -63,6 +63,8 @@ export type MatchPlayersTable = {
   name: string
   avatar: number | null
   bot: boolean
+  /** A bot's level, 1–20; null for people and for matches from before levels. */
+  bot_level: ColumnType<number | null, number | null | undefined, number | null>
   final_score: number
   placement: number
   /** Sat in this seat, signed in, from the first hand to the last. */

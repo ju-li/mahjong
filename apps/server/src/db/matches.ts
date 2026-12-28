@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { sql, type Transaction } from 'kysely'
-import { DIFFICULTIES, type Difficulty } from '@mahjong/bots'
+import { isLevel, legacyLevel, LEGACY_LEVELS, type BotLevel, type Difficulty } from '@mahjong/bots'
 import { handSeed, HANDS_PER_MATCH, isRuleSet, normalizeHouseRules, placements, RULE_SETS, type Action, type HouseRules, type Player, type RuleSet } from '@mahjong/engine'
 import {
   LEADERBOARD_MIN_MATCHES,
@@ -33,7 +33,7 @@ export type OnlineMatchRecord = {
   actions: Action[][]
   scores: number[]
   /** Per player: who held the seat at the end, and whether they held it, signed in, all match. */
-  players: { userId: string | null; name: string; avatar: number | null; bot: boolean; fullMatch: boolean }[]
+  players: { userId: string | null; name: string; avatar: number | null; bot: boolean; level: BotLevel | null; fullMatch: boolean }[]
 }
 
 type Tx = Transaction<Database>
@@ -108,6 +108,7 @@ export async function recordOnlineMatch(db: Db, rec: OnlineMatchRecord): Promise
           name: p.name,
           avatar: p.avatar,
           bot: p.bot,
+          bot_level: p.level,
           final_score: rec.scores[i]!,
           placement: places[i]!,
           full_match: p.fullMatch,
@@ -174,11 +175,18 @@ function validHand(h: unknown, index: number, rules: RuleSet): h is HandSummary 
   return Array.isArray(fans) && fans.length <= 40 && fans.every((f) => typeof f?.id === 'string' && f.id.length <= 64 && isInt(f.points) && isInt(f.count))
 }
 
+/** Levels of an uploaded match's three bots (apps from before levels name one difficulty for all), or null if invalid. */
+function soloLevels(r: Partial<SoloResult>): BotLevel[] | null {
+  if (r.botLevels !== undefined) return Array.isArray(r.botLevels) && r.botLevels.length === 3 && r.botLevels.every(isLevel) ? r.botLevels : null
+  const level = legacyLevel(r.difficulty)
+  return level === null ? null : [level, level, level]
+}
+
 /** Whether an uploaded solo match is well-formed and self-consistent. Its hands can't be checked against a wall the server never saw. */
 export function validSoloResult(r: unknown, now = Date.now()): r is SoloResult {
   if (typeof r !== 'object' || r === null) return false
   const s = r as Partial<SoloResult>
-  if (!isRuleSet(s.rules) || !DIFFICULTIES.includes(s.difficulty as Difficulty)) return false
+  if (!isRuleSet(s.rules) || !soloLevels(s)) return false
   if (!isInt(s.seed) || s.seed < 0 || s.seed >= 2 ** 32) return false
   if (!isInt(s.startedAt) || !isInt(s.endedAt) || s.startedAt > s.endedAt || s.endedAt > now + 86_400_000 || s.startedAt < Date.UTC(2025, 0, 1)) return false
   if (!Array.isArray(s.hands) || s.hands.length !== HANDS_PER_MATCH || !s.hands.every((h, i) => validHand(h, i, s.rules!))) return false
@@ -192,6 +200,7 @@ export function validSoloResult(r: unknown, now = Date.now()): r is SoloResult {
  */
 export async function recordSoloMatch(db: Db, userId: string, r: unknown): Promise<boolean> {
   if (!validSoloResult(r)) return false
+  const levels = soloLevels(r)!
   const profile = await db.selectFrom('profiles').select(['display_name', 'avatar']).where('user_id', '=', userId).executeTakeFirst()
   if (!profile) return false
   await db.transaction().execute(async (trx) => {
@@ -203,7 +212,7 @@ export async function recordSoloMatch(db: Db, userId: string, r: unknown): Promi
         kind: 'solo',
         rule_set: r.rules,
         house_rules: JSON.stringify(normalizeHouseRules(r.rules, r.house)),
-        difficulty: r.difficulty,
+        difficulty: null,
         rated: false,
         client_key: `${userId}:${r.seed}`,
         started_at: new Date(r.startedAt),
@@ -224,6 +233,7 @@ export async function recordSoloMatch(db: Db, userId: string, r: unknown): Promi
           name: p === 0 ? profile.display_name : '',
           avatar: p === 0 ? profile.avatar : null,
           bot: p !== 0,
+          bot_level: p === 0 ? null : levels[p - 1]!,
           final_score: score,
           placement: places[p]!,
           full_match: p === 0,
@@ -252,13 +262,12 @@ async function summaries(db: Db, userId: string, rows: MatchRow[]): Promise<Matc
       kind: m.kind,
       rules: m.rule_set,
       house: normalizeHouseRules(m.rule_set, m.house_rules),
-      difficulty: (m.difficulty as Difficulty | null) ?? null,
       rated: m.rated,
       endedAt: m.ended_at.getTime(),
       you: m.player as Player,
       players: players
         .filter((p) => p.match_id === m.id)
-        .map((p) => ({ name: p.name, avatar: p.avatar, bot: p.bot, userId: p.user_id, score: p.final_score, placement: p.placement })),
+        .map((p) => ({ name: p.name, avatar: p.avatar, bot: p.bot, level: p.bot ? (p.bot_level ?? legacyLevel(m.difficulty)) : null, userId: p.user_id, score: p.final_score, placement: p.placement })),
       ratingChange: change
         ? displayRating({ mu: change.mu_after, sigma: change.sigma_after }) - displayRating({ mu: change.mu_before, sigma: change.sigma_before })
         : null,
@@ -344,33 +353,51 @@ export async function stats(db: Db, userId: string): Promise<PlayerStats> {
     })
   }
 
-  const soloAgg = await db
-    .selectFrom('matches as m')
-    .innerJoin('match_players as mp', 'mp.match_id', 'm.id')
-    .select((eb) => [
-      'm.difficulty',
-      eb.fn.countAll<number>().as('n'),
-      sql<number>`count(*) filter (where mp.placement = 1)`.as('firsts'),
-      sql<number>`avg(mp.final_score)`.as('avg'),
-    ])
-    .where('mp.user_id', '=', userId)
-    .where('m.kind', '=', 'solo')
-    .groupBy('m.difficulty')
-    .execute()
-  const best = await sql<{ difficulty: string; result: { total: number; fans: { id: string }[] } }>`
-    select distinct on (m.difficulty) m.difficulty, h.result
+  return { online, solo: await soloStats(db, userId) }
+}
+
+/** Solo stats are grouped by the average level of the match's bots. `difficulty` is what older apps show for the group. */
+const LEVEL_GROUPS: Pick<SoloStats, 'minLevel' | 'maxLevel' | 'difficulty'>[] = [
+  { minLevel: 1, maxLevel: 5, difficulty: 'beginner' },
+  { minLevel: 6, maxLevel: 10, difficulty: 'easy' },
+  { minLevel: 11, maxLevel: 15, difficulty: 'medium' },
+  { minLevel: 16, maxLevel: 20, difficulty: 'hard' },
+]
+
+async function soloStats(db: Db, userId: string): Promise<SoloStats[]> {
+  const named = Object.entries(LEGACY_LEVELS) as [Difficulty, BotLevel][]
+  // Each solo match with the average level of its bots; matches from before levels count at their name's level.
+  const solo = sql`
+    select m.id, mp.player, mp.placement, mp.final_score,
+      (select round(avg(coalesce(b.bot_level, case m.difficulty ${sql.join(named.map(([name, level]) => sql`when ${name} then ${sql.lit(level)}`), sql` `)} end)))::int
+        from match_players b where b.match_id = m.id and b.bot) as level
     from matches m
     join match_players mp on mp.match_id = m.id and mp.user_id = ${userId}
-    join match_hands h on h.match_id = m.id
-    where m.kind = 'solo' and h.result->>'type' = 'win' and (h.result->>'winner')::int = mp.player
-    order by m.difficulty, (h.result->>'total')::int desc`.execute(db)
-  const solo: SoloStats[] = DIFFICULTIES.flatMap((difficulty) => {
-    const a = soloAgg.find((x) => x.difficulty === difficulty)
-    if (!a) return []
-    const b = best.rows.find((x) => x.difficulty === difficulty)
-    return [{ difficulty, matches: Number(a.n), firsts: Number(a.firsts), avgScore: Math.round(Number(a.avg)), best: b ? { total: b.result.total, fans: b.result.fans.map((f) => f.id) } : null }]
+    where m.kind = 'solo'`
+  const totals = await sql<{ level: number; n: number; firsts: number; points: number }>`
+    with solo as (${solo})
+    select level, count(*)::int as n, (count(*) filter (where placement = 1))::int as firsts, sum(final_score)::int as points
+    from solo group by level`.execute(db)
+  const best = await sql<{ level: number; result: { total: number; fans: { id: string }[] } }>`
+    with solo as (${solo})
+    select distinct on (solo.level) solo.level, h.result
+    from solo join match_hands h on h.match_id = solo.id
+    where h.result->>'type' = 'win' and (h.result->>'winner')::int = solo.player
+    order by solo.level, (h.result->>'total')::int desc`.execute(db)
+  return LEVEL_GROUPS.flatMap((group) => {
+    const inGroup = (r: { level: number }) => r.level >= group.minLevel && r.level <= group.maxLevel
+    const rows = totals.rows.filter(inGroup)
+    if (rows.length === 0) return []
+    const sum = (key: 'n' | 'firsts' | 'points') => rows.reduce((total, r) => total + r[key], 0)
+    const top = best.rows.filter(inGroup).sort((a, b) => b.result.total - a.result.total)[0]
+    return [{
+      ...group,
+      matches: sum('n'),
+      firsts: sum('firsts'),
+      avgScore: Math.round(sum('points') / sum('n')),
+      best: top ? { total: top.result.total, fans: top.result.fans.map((f) => f.id) } : null,
+    }]
   })
-  return { online, solo }
 }
 
 /** Top players of a rule set with enough rated matches, best first. */

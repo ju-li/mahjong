@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { MAX_NAME_LENGTH } from '@mahjong/protocol'
 import { houseKeys, isStandard, standardHouse, STANDARD_HOUSE, type HouseRules, type TileKind } from '@mahjong/engine'
-import type { Difficulty } from '@mahjong/bots'
+import { LEGACY_LEVELS } from '@mahjong/bots'
 import AvatarPicker from './AvatarPicker.vue'
 import TermsPicker from './TermsPicker.vue'
 import TileFace from './TileFace.vue'
@@ -34,11 +34,17 @@ const props = defineProps<{ invite?: string | null }>()
 const emit = defineEmits<{ done: [choice: OnboardingChoice] }>()
 
 const { t, locale, isZh } = useI18n()
-const { claimSeconds, sound, difficulty, rules, house, ruleConfig, terms, tileSize, oneTapDiscard } = useSettings()
+const { claimSeconds, sound, botLevels, rules, house, ruleConfig, terms, tileSize, oneTapDiscard } = useSettings()
 const profile = useProfile()
 const account = useAccount()
 
-const LEVELS: Difficulty[] = ['beginner', 'easy', 'medium', 'hard']
+/** Starting levels to pick from, spread over the range; each bot can be fine-tuned later. */
+const LEVELS = [
+  { level: LEGACY_LEVELS.beginner, desc: 'onboarding.level.beginner' },
+  { level: LEGACY_LEVELS.easy, desc: 'onboarding.level.easy' },
+  { level: 15, desc: 'onboarding.level.medium' },
+  { level: LEGACY_LEVELS.hard, desc: 'onboarding.level.hard' },
+] as const
 /** Shown in their own language, whatever the current one. */
 const LANGUAGES = [
   { id: 'en', label: 'English' },
@@ -266,13 +272,13 @@ const intro = computed(() =>
           </div>
           <div class="onboard__default">
             <button type="button" class="onboard__default-row" :aria-expanded="openRow === 'bots'" @click="toggleRow('bots')">
-              <span>{{ t('app.bots') }}</span><strong>{{ t(`level.${difficulty}`) }}</strong>
+              <span>{{ t('app.bots') }}</span><strong>{{ botLevels.every((l) => l === botLevels[0]) ? t('level.n', { n: botLevels[0]! }) : t('level.mixed') }}</strong>
             </button>
             <div v-if="openRow === 'bots'" class="onboard__options">
-              <label v-for="l in LEVELS" :key="l" class="onboard__option" :class="{ 'is-selected': difficulty === l }">
-                <input v-model="difficulty" type="radio" name="difficulty" :value="l" />
-                <span class="onboard__option-title">{{ t(`level.${l}`) }}</span>
-                <span class="onboard__option-desc">{{ t(`onboarding.level.${l}`) }}</span>
+              <label v-for="{ level, desc } in LEVELS" :key="level" class="onboard__option" :class="{ 'is-selected': botLevels.every((l) => l === level) }">
+                <input type="radio" name="level" :value="level" :checked="botLevels.every((l) => l === level)" @change="botLevels = botLevels.map(() => level)" />
+                <span class="onboard__option-title">{{ t('level.n', { n: level }) }}</span>
+                <span class="onboard__option-desc">{{ t(desc) }}</span>
               </label>
             </div>
           </div>

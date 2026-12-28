@@ -12,7 +12,7 @@ import { useI18n } from '../i18n/useI18n'
 
 /** The table and the end-of-hand dialog for one match, local or online. */
 const props = defineProps<{ source: MatchSource; openable?: boolean }>()
-const emit = defineEmits<{ newMatch: []; keepGoing: []; explain: [fanId: string]; editProfile: []; openPlayer: [player: Player] }>()
+const emit = defineEmits<{ explain: [fanId: string]; editProfile: []; openPlayer: [player: Player] }>()
 
 const { t } = useI18n()
 const { oneTapDiscard } = useSettings()
@@ -42,6 +42,7 @@ const seatReady = computed(() => {
   const r = props.source.readiness?.value
   return r ? seatPlayers.value.map((p) => r.ready[p]!) : undefined
 })
+const seatLevels = computed(() => seatPlayers.value.map((p) => props.source.botLevels.value[p] ?? null))
 const handIndex = computed(() => props.source.handIndex.value)
 /** Seat whose player is talking (a voice memo is playing), if any. */
 const speakingSeat = computed(() => {
@@ -82,6 +83,7 @@ const handLabel = computed(() => t('score.hand', { n: Math.min(handIndex.value +
     :names="seatNames"
     :scores="seatScores"
     :avatars="seatAvatars"
+    :levels="seatLevels"
     :hand-label="handLabel"
     :claim-remaining="source.claimRemaining.value"
     :openable="openable"
@@ -110,10 +112,8 @@ const handLabel = computed(() => t('score.hand', { n: Math.min(handIndex.value +
     @next="source.continueToNextHand()"
     @unready="source.unready?.()"
     @deal="source.deal?.()"
-    @new-match="emit('newMatch')"
-    @keep-going="emit('keepGoing')"
     @explain="(id: string) => emit('explain', id)"
   >
-    <template v-if="$slots.matchEnd" #matchEnd><slot name="matchEnd" /></template>
+    <template #matchEnd><slot name="matchEnd" /></template>
   </HandResult>
 </template>

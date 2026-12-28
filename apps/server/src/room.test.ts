@@ -397,7 +397,7 @@ describe('history, stats and rankings', () => {
       }
       match = nextHand(match, state.phase.result)
     }
-    const upload = { rules: 'mcr', difficulty: 'medium', seed: 99, startedAt: Date.now() - 60_000, endedAt: Date.now(), hands: handSummaries(match), scores: match.scores }
+    const upload = { rules: 'mcr', botLevels: [12, 12, 13], seed: 99, startedAt: Date.now() - 60_000, endedAt: Date.now(), hands: handSummaries(match), scores: match.scores }
 
     const me = await colyseus.sdk.joinOrCreate(SOCIAL_ROOM, { accessToken: await issuer.token('h-ann'), name: 'Ann' })
     await nextFriends(me)
@@ -416,7 +416,7 @@ describe('history, stats and rankings', () => {
     me.send('history', {})
     const { matches } = await page
     expect(matches).toHaveLength(1)
-    expect(matches[0]).toMatchObject({ kind: 'solo', difficulty: 'medium', you: 0 })
+    expect(matches[0]).toMatchObject({ kind: 'solo', you: 0 })
 
     const detail = reply<MatchDetailReply>('matchDetail')
     me.send('matchDetail', { id: matches[0]!.id })
@@ -424,7 +424,7 @@ describe('history, stats and rankings', () => {
 
     const st = reply<PlayerStats>('stats')
     me.send('stats', {})
-    expect((await st).solo).toEqual([expect.objectContaining({ difficulty: 'medium', matches: 1 })])
+    expect((await st).solo).toEqual([expect.objectContaining({ minLevel: 11, maxLevel: 15, matches: 1 })])
     await me.leave()
   })
 

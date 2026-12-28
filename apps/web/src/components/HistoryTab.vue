@@ -51,6 +51,11 @@ function names(m: MatchSummary): string[] {
   let bots = 0
   return m.players.map((p) => (p.bot ? t('player.bot', { n: ++bots }) : p.name || t('player.you')))
 }
+/** The bots' levels: one if they were all the same. */
+function levels(m: MatchSummary): string {
+  const all = m.players.flatMap((p) => (p.level ? [p.level] : []))
+  return new Set(all).size === 1 ? t('level.n', { n: all[0]! }) : t('level.list', { list: all.join(isZh.value ? '、' : ', ') })
+}
 const detailNames = computed(() => (detail.value ? names(detail.value) : []))
 
 function handLine(h: HandSummary): string {
@@ -70,14 +75,14 @@ const custom = (m: MatchSummary) => !!m.house && !isStandard({ rules: m.rules, h
     <template v-else-if="detail">
       <button class="action" @click="detail = null">← {{ t('history.back') }}</button>
       <h3>
-        {{ detail.kind === 'online' ? t('history.online', { rules: t(`rules.${detail.rules}`) }) : t('history.solo', { rules: t(`rules.${detail.rules}`), level: t(`level.${detail.difficulty ?? 'medium'}`) }) }}
+        {{ detail.kind === 'online' ? t('history.online', { rules: t(`rules.${detail.rules}`) }) : t('history.solo', { rules: t(`rules.${detail.rules}`), level: levels(detail) }) }}
         <small>{{ when(detail.endedAt) }}</small>
       </h3>
       <HouseSummary v-if="custom(detail)" :config="{ rules: detail.rules, house: detail.house }" only-changes />
       <ol class="history__standings">
         <li v-for="(p, i) in detail.players" :key="i" :class="{ 'is-me': i === detail.you }">
           <span class="history__place">{{ place(p.placement) }}</span>
-          <span class="history__name">{{ detailNames[i] }}</span>
+          <span class="history__name">{{ detailNames[i] }}<small v-if="p.level"> · {{ t('level.n', { n: p.level }) }}</small></span>
           <strong :class="{ pos: p.score > 0, neg: p.score < 0 }">{{ p.score }}</strong>
         </li>
       </ol>
@@ -105,7 +110,7 @@ const custom = (m: MatchSummary) => !!m.house && !isStandard({ rules: m.rules, h
           <button class="history__row" @click="open(m)">
             <span class="history__place">{{ place(m.players[m.you]!.placement) }}</span>
             <span class="history__what">
-              <span>{{ m.kind === 'online' ? t('history.online', { rules: t(`rules.short.${m.rules}`) }) : t('history.solo', { rules: t(`rules.short.${m.rules}`), level: t(`level.${m.difficulty ?? 'medium'}`) }) }}</span>
+              <span>{{ m.kind === 'online' ? t('history.online', { rules: t(`rules.short.${m.rules}`) }) : t('history.solo', { rules: t(`rules.short.${m.rules}`), level: levels(m) }) }}</span>
               <small>{{ when(m.endedAt) }}<template v-if="custom(m)"> · {{ t('history.houseRules') }}</template></small>
             </span>
             <span class="history__faces">

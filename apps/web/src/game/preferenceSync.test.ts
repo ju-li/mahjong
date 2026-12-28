@@ -42,7 +42,7 @@ describe('preference sync', () => {
     sync.receivePreferences(accountCopy(1000))
     expect(settings.rules.value).toBe('hk')
     expect(settings.house.value.hk).toEqual({ ...STANDARD_HOUSE.hk, kongFaan: 'each1' })
-    expect(settings.difficulty.value).toBe('hard')
+    expect(settings.botLevels.value).toEqual([20, 20, 20])
     expect(locale.value).toBe('zh-Hans')
     expect(sync.restoredFromAccount.value).toBe(1)
     expect(sent).toEqual([])
@@ -72,11 +72,11 @@ describe('preference sync', () => {
     // Taking the account's copy is not a change to send back.
     expect(sent).toHaveLength(1)
 
-    settings.difficulty.value = 'beginner'
+    settings.botLevels.value = [1, 2, 3]
     await nextTick()
     vi.advanceTimersByTime(2000)
     expect(sent).toHaveLength(2)
-    expect(sent[1]!.settings).toMatchObject({ rules: 'hk', difficulty: 'beginner' })
+    expect(sent[1]!.settings).toMatchObject({ rules: 'hk', botLevels: [1, 2, 3] })
     expect(sent[1]!.updatedAt).toBeGreaterThan(9000)
   })
 })

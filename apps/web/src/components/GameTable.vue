@@ -28,6 +28,8 @@ const props = defineProps<{
   scores: number[]
   /** Avatar SVG markup per seat. */
   avatars: string[]
+  /** Level of the bot in each seat; null for people. */
+  levels: (number | null)[]
   /** e.g. "Hand 3 / 16". */
   handLabel: string
   /** Seconds left to claim, or null when no timer is running. */
@@ -472,11 +474,12 @@ const seatActive = (seat: Seat) => live.value && props.view.turn === seat
           :wind-label="windName(view.seatWinds[o.seat]!)"
           :score="scores[o.seat]!"
           :avatar="avatars[o.seat]!"
+          :level="levels[o.seat] ? t('level.short', { n: levels[o.seat]! }) : undefined"
           :dealer="o.seat === view.dealer"
           :dealer-label="t('score.dealer')"
           :active="seatActive(o.seat)"
           :speaking="speakingSeat === o.seat"
-          :open-label="openable ? t('friends.viewPlayer', { name: names[o.seat]! }) : undefined"
+          :open-label="openable ? t(levels[o.seat] ? 'level.viewBot' : 'friends.viewPlayer', { name: names[o.seat]! }) : undefined"
           :data-seat="o.seat"
           @open="emit('openPlayer', o.seat)"
         />
