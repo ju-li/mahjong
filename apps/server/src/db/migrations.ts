@@ -164,6 +164,15 @@ export const migrations: Record<string, Migration> = {
       await db.schema.dropTable('live_tables').execute()
     },
   },
+  '0006_bot_levels': {
+    async up(db: Kysely<unknown>) {
+      // Bots have levels 1 to 20 instead of four named difficulties. Earlier solo matches keep their name in `matches.difficulty`.
+      await sql`alter table match_players add column bot_level smallint check (bot_level between 1 and 20)`.execute(db)
+    },
+    async down(db: Kysely<unknown>) {
+      await sql`alter table match_players drop column bot_level`.execute(db)
+    },
+  },
 }
 
 const provider: MigrationProvider = { getMigrations: async () => migrations }

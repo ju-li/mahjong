@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { chooseAction } from '@mahjong/bots'
+import { chooseAction, LEGACY_LEVELS } from '@mahjong/bots'
 import { seatOf, settledScores, STANDARD_HOUSE, type GameState, type Match, type Player } from '@mahjong/engine'
 import { MAX_VOICE_BYTES, MAX_VOICE_MS, REACTION_BURST, REACTION_WINDOW_MS, type Snapshot } from '@mahjong/protocol'
-import { cleanAvatar, cleanName, RESERVE_MS, RESTORE_GRACE_MS, SAVED_TABLE_VERSION, Table, TURN_MS, VOICE_GAP_MS, VOICE_PER_MINUTE, type TableEnv } from './table'
+import { cleanAvatar, cleanName, RESERVE_MS, RESTORE_GRACE_MS, SAVED_TABLE_VERSION, Table, TURN_MS, VOICE_GAP_MS, VOICE_PER_MINUTE, type SavedTable, type TableEnv } from './table'
 
 /** Timers that only fire when the test moves the clock. */
 class FakeEnv implements TableEnv {
@@ -85,7 +85,7 @@ function autoplay(table: Table, clients: string[], snap: (c: string) => Snapshot
       if (!m.ready[snap(c).you]) table.readyUp(c)
       else if (snap(c).match!.allReady && snap(c).host === snap(c).you) table.deal(c)
     } else if (m.legal.length > 0) {
-      table.act(c, { step: m.step, action: chooseAction({ view: m.view, legal: m.legal, difficulty: 'easy', seed: m.step }) })
+      table.act(c, { step: m.step, action: chooseAction({ view: m.view, legal: m.legal, level: 10, seed: m.step }) })
     }
   }
 }
@@ -146,12 +146,12 @@ describe('lobby', () => {
     table.start('c1')
     expect(snap('c0').settings.rules).toBe('mcr')
     expect(snap('c0').phase).toBe('lobby')
-    table.configure('c0', { rules: 'hk', difficulty: 'hard', claimSeconds: 60 })
+    table.configure('c0', { rules: 'hk', botLevels: [1, 2, 3, 4], claimSeconds: 60 })
     table.configure('c0', { rules: 'riichi', claimSeconds: 10 }) // not offered: ignored
-    table.configure('c0', { difficulty: 'beginner' })
-    expect(snap('c1').settings.difficulty).toBe('beginner')
-    table.configure('c0', { difficulty: 'hard' })
-    expect(snap('c1').settings).toEqual({ rules: 'hk', house: STANDARD_HOUSE.hk, difficulty: 'hard', claimSeconds: 60, voiceChat: true, reactions: true })
+    table.configure('c0', { botLevels: [5, 0, 21, 'x'] }) // only real levels count
+    expect(snap('c1').settings.botLevels).toEqual([5, 2, 3, 4])
+    table.configure('c0', { difficulty: 'hard' }) // a host's app from before levels
+    expect(snap('c1').settings).toEqual({ rules: 'hk', house: STANDARD_HOUSE.hk, botLevels: [20, 20, 20, 20], claimSeconds: 60, voiceChat: true, reactions: true })
     table.start('c0')
     expect(snap('c1').phase).toBe('playing')
   })
@@ -198,10 +198,10 @@ describe('lobby', () => {
     table.configure('c0', { voiceChat: false })
     expect(snap('c1').settings).toMatchObject({ voiceChat: false, reactions: true })
     table.start('c0')
-    table.configure('c1', { reactions: false }) // not the host
+    table.configure('c1', { reactions: false, botLevels: [1, 1, 1, 1] }) // not the host
     expect(snap('c1').settings.reactions).toBe(true)
-    table.configure('c0', { reactions: false, voiceChat: true, rules: 'hk', claimSeconds: 120 })
-    expect(snap('c1').settings).toEqual({ rules: 'mcr', house: STANDARD_HOUSE.mcr, difficulty: 'medium', claimSeconds: 40, voiceChat: true, reactions: false })
+    table.configure('c0', { reactions: false, voiceChat: true, botLevels: [19, 19, 19, 6], rules: 'hk', claimSeconds: 120 })
+    expect(snap('c1').settings).toEqual({ rules: 'mcr', house: STANDARD_HOUSE.mcr, botLevels: [19, 19, 19, 6], claimSeconds: 40, voiceChat: true, reactions: false })
     table.configure('c0', { voiceChat: 'no' }) // not a switch: ignored
     expect(snap('c1').settings.voiceChat).toBe(true)
   })
@@ -413,7 +413,7 @@ describe('play', () => {
 
   it('plays a whole match to the end and returns to the lobby', () => {
     const { env, table, clients, snap } = setup(['Ann', 'Bo', 'Cy'])
-    table.configure('c0', { difficulty: 'easy' })
+    table.configure('c0', { botLevels: [10, 10, 10, 10] })
     table.start('c0')
     for (let i = 0; i < 100_000 && !snap('c0').match!.final; i++) {
       autoplay(table, clients, snap)
@@ -701,7 +701,7 @@ describe('recording finished matches', () => {
     table = new Table('ABCD', env, () => {})
     players.forEach(([name, userId], i) => table.join(clients[i]!, { name }, userId))
     const snap = (c: string) => table.snapshotFor(c)!
-    table.configure('c0', { difficulty: 'easy' })
+    table.configure('c0', { botLevels: [10, 10, 10, 10] })
     table.start('c0')
     if (!full) {
       const internals = table as unknown as { match: Match }
@@ -785,7 +785,7 @@ describe('restarts', () => {
 
   it('brings a match back exactly as it was: same seats, tokens, hands, step and scores (V65)', () => {
     const { env, table, snap } = setup(['Ann', 'Bo'])
-    table.configure('c0', { difficulty: 'hard' })
+    table.configure('c0', { botLevels: [20, 20, 3, 14] })
     table.start('c0')
     for (let i = 0; i < 40; i++) {
       autoplay(table, ['c0', 'c1'], snap)
@@ -800,9 +800,19 @@ describe('restarts', () => {
     expect(seen(back.table.snapshotFor('x0')!)).toEqual(seen(before.ann))
     expect(seen(back.table.snapshotFor('x1')!)).toEqual(seen(before.bo))
     expect(back.table.snapshotFor('x1')!.players.map((p) => p.connected)).toEqual([true, true, false, false])
-    // Play carries on from there.
+    // Play carries on from there, whoever's turn it was.
+    autoplay(back.table, ['x0', 'x1'], (c) => back.table.snapshotFor(c)!)
     back.env.advance(5_000)
     expect(back.table.snapshotFor('x0')!.match!.step).toBeGreaterThan(before.ann.match!.step)
+  })
+
+  it('gives every bot the old difficulty\'s level in a table saved before levels', () => {
+    const { table } = setup(['Ann', 'Bo'])
+    const saved = JSON.parse(JSON.stringify(roundTrip(table))) as SavedTable
+    const { botLevels: _, ...settings } = saved.settings
+    const back = restart({ ...saved, settings: { ...settings, difficulty: 'beginner' } })
+    expect(back.table.settings.botLevels).toEqual(Array(4).fill(LEGACY_LEVELS.beginner))
+    expect(back.table.settings).not.toHaveProperty('difficulty')
   })
 
   it('brings back a lobby, its settings and who the host removed (V67)', () => {

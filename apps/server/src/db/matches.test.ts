@@ -82,12 +82,12 @@ function online(players: OnlineMatchRecord['players'], opts: { id?: string; scor
   }
 }
 
-const human = (userId: string | null, name: string, fullMatch = true) => ({ userId, name, avatar: 3, bot: false, fullMatch })
-const bot = { userId: null, name: '', avatar: null, bot: true, fullMatch: false }
+const human = (userId: string | null, name: string, fullMatch = true) => ({ userId, name, avatar: 3, bot: false, level: null, fullMatch })
+const bot = { userId: null, name: '', avatar: null, bot: true, level: 7, fullMatch: false }
 
 function solo(seed = 42, overrides: Partial<SoloResult> = {}): SoloResult {
   const { match } = playMatch(seed)
-  return { rules: 'mcr', difficulty: 'hard', seed, startedAt: Date.now() - 3_600_000, endedAt: Date.now(), hands: handSummaries(match), scores: match.scores, ...overrides }
+  return { rules: 'mcr', botLevels: [7, 8, 9], seed, startedAt: Date.now() - 3_600_000, endedAt: Date.now(), hands: handSummaries(match), scores: match.scores, ...overrides }
 }
 
 describe('ratedPlayers', () => {
@@ -199,7 +199,12 @@ describe('solo matches', () => {
     const r = solo()
     expect(validSoloResult({ ...r, scores: [1, 2, 3, 4] })).toBe(false)
     expect(validSoloResult({ ...r, hands: r.hands.slice(1) })).toBe(false)
-    expect(validSoloResult({ ...r, difficulty: 'godlike' })).toBe(false)
+    for (const botLevels of [[7, 8], [7, 8, 21], [0, 7, 8], [7, 8, 9.5], 'hard']) expect(validSoloResult({ ...r, botLevels })).toBe(false)
+    // Apps from before levels name one difficulty instead.
+    const { botLevels: _, ...older } = r
+    expect(validSoloResult({ ...older, difficulty: 'hard' })).toBe(true)
+    expect(validSoloResult({ ...older, difficulty: 'godlike' })).toBe(false)
+    expect(validSoloResult(older)).toBe(false)
     const bent = structuredClone(r)
     bent.hands[3]!.deltas = [100, 0, 0, 0]
     expect(validSoloResult(bent)).toBe(false)
@@ -215,6 +220,21 @@ describe('solo matches', () => {
     expect(validSoloResult({ ...r, rules: 'mcr' })).toBe(false)
   })
 
+  it('group stats by level, counting matches from before levels at their old name\'s level', async () => {
+    const { botLevels: _, ...older } = solo(43)
+    expect(await recordSoloMatch(db, 'a', solo(42))).toBe(true)
+    expect(await recordSoloMatch(db, 'a', { ...older, difficulty: 'hard' })).toBe(true)
+    // A row as the server stored it before levels: a name on the match, no level on its bots.
+    expect(await recordSoloMatch(db, 'a', solo(44))).toBe(true)
+    const [newest] = await db.selectFrom('matches').select('id').where('client_key', '=', 'a:44').execute()
+    await db.updateTable('match_players').set({ bot_level: null }).where('match_id', '=', newest!.id).execute()
+    await db.updateTable('matches').set({ difficulty: 'medium' }).where('id', '=', newest!.id).execute()
+
+    expect((await stats(db, 'a')).solo.map((g) => [g.minLevel, g.maxLevel, g.matches])).toEqual([[6, 10, 1], [16, 20, 2]])
+    const levels = (await history(db, 'a')).matches.map((m) => m.players.map((p) => p.level).join())
+    expect(levels.sort()).toEqual([',19,19,19', ',20,20,20', ',7,8,9'])
+  })
+
   it('are stored once for the uploader and never rated', async () => {
     const r = solo()
     expect(await recordSoloMatch(db, 'a', r)).toBe(true)
@@ -222,8 +242,9 @@ describe('solo matches', () => {
     expect(await recordSoloMatch(db, 'a', { ...r, scores: [0, 0, 0, 1] })).toBe(false)
     const page = await history(db, 'a')
     expect(page.matches).toHaveLength(1)
-    expect(page.matches[0]).toMatchObject({ kind: 'solo', difficulty: 'hard', rated: false, you: 0, ratingChange: null })
+    expect(page.matches[0]).toMatchObject({ kind: 'solo', rated: false, you: 0, ratingChange: null })
     expect(page.matches[0]!.players.map((p) => p.bot)).toEqual([false, true, true, true])
+    expect(page.matches[0]!.players.map((p) => p.level)).toEqual([null, 7, 8, 9])
     expect(await db.selectFrom('ratings').selectAll().execute()).toEqual([])
     // Someone else uploading the same seed is their own match.
     expect(await recordSoloMatch(db, 'b', r)).toBe(true)
@@ -286,6 +307,6 @@ describe('reading', () => {
     expect(mcr.rating).toBe(board[0]!.rating)
     expect(s.online.find((o) => o.rules === 'hk')).toMatchObject({ rating: null, rank: null, matches: 0, avgPlacement: null })
     expect(s.solo).toHaveLength(1)
-    expect(s.solo[0]).toMatchObject({ difficulty: 'hard', matches: 1 })
+    expect(s.solo[0]).toMatchObject({ minLevel: 6, maxLevel: 10, difficulty: 'easy', matches: 1 })
   })
 })

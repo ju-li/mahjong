@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { chooseAction, DIFFICULTIES, timeoutAction } from '@mahjong/bots'
+import { chooseAction, LEGACY_LEVELS, legacyLevel, normalizeLevels, timeoutAction } from '@mahjong/bots'
 import {
   applyAction,
   completedMatch,
@@ -148,7 +148,7 @@ export function cleanAvatar(raw: unknown, fallback: number | null): number | nul
 export class Table {
   readonly code: string
   phase: 'lobby' | 'playing' = 'lobby'
-  settings: TableSettings = { rules: 'mcr', house: standardHouse('mcr'), difficulty: 'medium', claimSeconds: 40, voiceChat: true, reactions: true }
+  settings: TableSettings = { rules: 'mcr', house: standardHouse('mcr'), botLevels: PLAYERS.map(() => LEGACY_LEVELS.medium), claimSeconds: 40, voiceChat: true, reactions: true }
   private slots: Slot[] = PLAYERS.map(() => emptySlot())
   private host: Player = 0
   private match: Match | null = null
@@ -370,21 +370,25 @@ export class Table {
   // Lobby
 
   /**
-   * Host: change the table's settings. Voice memos, reactions and house rules can change
-   * mid-match (house rules from the next hand); the rest only in the lobby.
+   * Host: change the table's settings. Voice memos, reactions, bot levels and house rules can
+   * change mid-match (levels from the bots' next move, house rules from the next hand); the rest
+   * only in the lobby.
    */
   configure(client: string, update: unknown): void {
     if (this.playerOf(client) !== this.host || typeof update !== 'object' || !update) return
-    const u = update as Partial<Record<keyof TableSettings, unknown>>
+    const u = update as Partial<Record<keyof TableSettings | 'difficulty', unknown>>
     if (typeof u.voiceChat === 'boolean') this.settings.voiceChat = u.voiceChat
     if (typeof u.reactions === 'boolean') this.settings.reactions = u.reactions
+    if (u.botLevels !== undefined) this.settings.botLevels = normalizeLevels(u.botLevels, this.settings.botLevels)
     if (this.phase === 'lobby') {
       // Another rule set starts from its standard house rules unless new ones come along.
       if (isRuleSet(u.rules) && u.rules !== this.settings.rules) {
         this.settings.rules = u.rules
         this.settings.house = standardHouse(u.rules)
       }
-      if (DIFFICULTIES.includes(u.difficulty as never)) this.settings.difficulty = u.difficulty as TableSettings['difficulty']
+      // A host whose app is from before levels picks one named difficulty for every bot.
+      const named = legacyLevel(u.difficulty)
+      if (named !== null) this.settings.botLevels = PLAYERS.map(() => named)
       if (ONLINE_CLAIM_SECONDS.includes(u.claimSeconds as never)) this.settings.claimSeconds = u.claimSeconds as TableSettings['claimSeconds']
     }
     if (u.house !== undefined) {
@@ -469,7 +473,7 @@ export class Table {
       players: PLAYERS.map((p) => {
         const slot = this.slots[p]!
         const human = slot.token !== null
-        return { userId: human ? slot.userId : null, name: human ? slot.name : '', avatar: human ? slot.avatar : null, bot: !human, fullMatch: this.playedFullMatch(p) }
+        return { userId: human ? slot.userId : null, name: human ? slot.name : '', avatar: human ? slot.avatar : null, bot: !human, level: human ? null : this.settings.botLevels[p]!, fullMatch: this.playedFullMatch(p) }
       }),
     })
   }
@@ -675,7 +679,7 @@ export class Table {
     return chooseAction({
       view: viewFor(s, seat),
       legal: legalActions(s, seat),
-      difficulty: this.settings.difficulty,
+      level: this.settings.botLevels[playerAt(this.match!, seat)]!,
       seed: (s.seed ^ Math.imul(this.step + 1, 2654435761)) >>> 0,
     })
   }
@@ -896,7 +900,9 @@ export class Table {
     const t = new Table(code, env, onChange)
     const now = env.now()
     t.phase = s.phase
-    t.settings = s.settings
+    // Tables saved before bots had levels carry one named difficulty for them all.
+    const { difficulty, ...settings } = s.settings as TableSettings & { difficulty?: unknown }
+    t.settings = { ...settings, botLevels: normalizeLevels(settings.botLevels, PLAYERS.map(() => legacyLevel(difficulty) ?? LEGACY_LEVELS.medium)) }
     t.slots = s.slots.map(({ connected: _, ...slot }) => ({ ...slot, client: null, droppedAt: slot.token === null ? null : now }))
     t.host = s.host
     t.match = s.match

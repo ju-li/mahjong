@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { LEGACY_LEVELS } from '@mahjong/bots'
 import { STANDARD_HOUSE } from '@mahjong/engine'
 import { DEFAULT_TERMS } from '../i18n/terms'
 
@@ -20,7 +21,8 @@ async function importSettings() {
 }
 
 const STANDARD = { mcr: STANDARD_HOUSE.mcr, hk: STANDARD_HOUSE.hk, sg: STANDARD_HOUSE.sg }
-const DEFAULTS = { claimSeconds: 0, sound: true, voice: true, voiceChat: true, difficulty: 'easy', rules: 'mcr', house: STANDARD, textSize: 'normal', tileSize: 150, oneTapDiscard: false, terms: DEFAULT_TERMS }
+const EASY = Array(3).fill(LEGACY_LEVELS.easy)
+const DEFAULTS = { claimSeconds: 0, sound: true, voice: true, voiceChat: true, botLevels: EASY, autoLevel: true, rules: 'mcr', house: STANDARD, textSize: 'normal', tileSize: 150, oneTapDiscard: false, terms: DEFAULT_TERMS }
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -36,13 +38,13 @@ describe('settings', () => {
     const { useSettings } = await importSettings()
     const s = useSettings()
     expect(s.needsOnboarding.value).toBe(true)
-    s.difficulty.value = 'hard'
+    s.botLevels.value = [3, 7, 20]
     await nextTick()
     expect(data.has('mahjong.settings.v2')).toBe(false)
 
     s.finishOnboarding()
     await nextTick()
-    expect(JSON.parse(data.get('mahjong.settings.v2')!)).toMatchObject({ difficulty: 'hard' })
+    expect(JSON.parse(data.get('mahjong.settings.v2')!)).toMatchObject({ botLevels: [3, 7, 20] })
     expect((await importSettings()).useSettings().needsOnboarding.value).toBe(false)
   })
 
@@ -67,8 +69,9 @@ describe('settings', () => {
     expect(s.needsOnboarding.value).toBe(false)
     s.claimSeconds.value = 60
     s.sound.value = false
+    s.autoLevel.value = false
     s.voiceChat.value = false
-    s.difficulty.value = 'hard'
+    s.botLevels.value = [3, 7, 20]
     s.rules.value = 'hk'
     s.house.value = { ...s.house.value, hk: { ...STANDARD_HOUSE.hk, kongFaan: 'each1' } }
     s.textSize.value = 'larger'
@@ -81,7 +84,8 @@ describe('settings', () => {
       sound: false,
       voice: true,
       voiceChat: false,
-      difficulty: 'hard',
+      botLevels: [3, 7, 20],
+      autoLevel: false,
       rules: 'hk',
       house: { ...STANDARD, hk: { ...STANDARD_HOUSE.hk, kongFaan: 'each1' } },
       textSize: 'larger',
@@ -96,15 +100,15 @@ describe('settings', () => {
     expect(reloaded.load()).toEqual(expected)
   })
 
-  it('accepts the beginner level', async () => {
+  it('turns a named difficulty from before levels into that level for every bot', async () => {
     stubStorage({ 'mahjong.settings.v2': JSON.stringify({ difficulty: 'beginner' }) })
     const { load } = await importSettings()
-    expect(load().difficulty).toBe('beginner')
+    expect(load().botLevels).toEqual(Array(3).fill(LEGACY_LEVELS.beginner))
   })
 
   it('ignores invalid stored values', async () => {
     stubStorage({
-      'mahjong.settings.v2': JSON.stringify({ claimSeconds: 10, sound: 'yes', difficulty: 'insane', rules: 'riichi-x', textSize: 'huge', tileSize: 100, oneTapDiscard: 'yes', house: { hk: { maxFaan: 99 } }, terms: { win: 'x' } }),
+      'mahjong.settings.v2': JSON.stringify({ claimSeconds: 10, sound: 'yes', difficulty: 'insane', botLevels: [0, 21, 'x'], autoLevel: 'yes', rules: 'riichi-x', textSize: 'huge', tileSize: 100, oneTapDiscard: 'yes', house: { hk: { maxFaan: 99 } }, terms: { win: 'x' } }),
     })
     const { load } = await importSettings()
     expect(load()).toEqual(DEFAULTS)

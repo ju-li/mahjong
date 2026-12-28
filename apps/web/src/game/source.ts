@@ -1,4 +1,5 @@
 import type { Ref } from 'vue'
+import type { BotLevel } from '@mahjong/bots'
 import type { Action, HouseRules, Player, PlayerView, RuleSet } from '@mahjong/engine'
 import type { ReactionId, TableSettings, VoiceClip } from '@mahjong/protocol'
 import type { FloatingReaction } from './reactions'
@@ -30,6 +31,8 @@ export type MatchSource = {
   /** Seconds left to claim, or null when no timer is running. */
   claimRemaining: Readonly<Ref<number | null>>
   matchOver: Readonly<Ref<boolean>>
+  /** Level of the bot playing each player's seat; null for people. */
+  botLevels: Readonly<Ref<(BotLevel | null)[]>>
   /** Between hands online: who is ready and what your button does; null otherwise (online only). */
   readiness?: Readonly<Ref<Readiness | null>>
   /** Who paused play, by display name; null while it runs (online only). */
