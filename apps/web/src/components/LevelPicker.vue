@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { MAX_LEVEL, MIN_LEVEL, oddsOf, type BotLevel } from '@mahjong/bots'
+import { MAX_LEVEL, MIN_LEVEL, type BotLevel } from '@mahjong/bots'
 import { useI18n } from '../i18n/useI18n'
 
-/** One bot's level: a slider with a step button either side, and what the level means. */
+/** One bot's level: a slider with a step button either side, and a link to what the levels mean. */
 const level = defineModel<BotLevel>({ required: true })
 defineProps<{ name: string }>()
+defineEmits<{ explain: [] }>()
 
 const { t } = useI18n()
-const odds = computed(() => oddsOf(level.value))
 </script>
 
 <template>
@@ -19,6 +18,6 @@ const odds = computed(() => oddsOf(level.value))
       <input v-model.number="level" type="range" :min="MIN_LEVEL" :max="MAX_LEVEL" step="1" :aria-label="t('level.of', { name })" :aria-valuetext="t('level.n', { n: level })" />
       <button type="button" class="action" :disabled="level >= MAX_LEVEL" :aria-label="t('level.harder')" @click="level++">+</button>
     </div>
-    <p class="result__note">{{ t('level.odds', odds) }}</p>
+    <button type="button" class="linklike level-picker__help" @click="$emit('explain')">{{ t('difficulty.explain') }}</button>
   </div>
 </template>
