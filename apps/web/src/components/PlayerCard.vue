@@ -9,7 +9,7 @@ import { useI18n } from '../i18n/useI18n'
 
 /** Another player at the table: who they are and a way to add them as a friend, or a bot's level. */
 const props = defineProps<{ name: string; avatar: number | null; userId: string | null; bot: boolean; canRemove?: boolean; level?: BotLevel | null; canSetLevel?: boolean }>()
-const emit = defineEmits<{ close: []; remove: []; level: [level: BotLevel] }>()
+const emit = defineEmits<{ close: []; remove: []; level: [level: BotLevel]; explainLevels: [] }>()
 
 const { t } = useI18n()
 const account = useAccount()
@@ -33,7 +33,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
 
       <template v-if="bot">
-        <LevelPicker v-if="level && canSetLevel" :model-value="level" :name="name" @update:model-value="(l: BotLevel) => emit('level', l)" />
+        <LevelPicker v-if="level && canSetLevel" :model-value="level" :name="name" @update:model-value="(l: BotLevel) => emit('level', l)" @explain="emit('explainLevels')" />
         <p v-else class="result__note">{{ t('friends.bot') }}<template v-if="level"> {{ t('level.n', { n: level }) }}</template></p>
       </template>
       <p v-else-if="!userId" class="result__note">{{ t('friends.guestPlayer') }}</p>

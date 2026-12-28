@@ -375,9 +375,10 @@ function closeNavAfterAction(e: Event) {
 
 /** The menu closes on a click outside it or Escape; Settings on Escape. */
 const topbar = ref<HTMLElement | null>(null)
-/** From Settings, the difficulty explainer opens in place of the dialog. */
+/** From Settings or a bot's card, the difficulty explainer opens in place of the dialog. */
 function showDifficulty() {
   closeSettings()
+  playerCard.value = null
   rulesDialog.value = { tab: 'difficulty' }
 }
 function closeMenus(e: Event) {
@@ -872,6 +873,7 @@ async function loadLatest() {
       :level="online.source.botLevels.value[playerCard]"
       :can-set-level="isHost"
       @level="(l) => setBotLevel(playerCard!, l)"
+      @explain-levels="showDifficulty"
       @remove="removePlayer(playerCard)"
       @close="playerCard = null"
     />
@@ -884,6 +886,7 @@ async function loadLatest() {
       :level="solo.botLevels.value[playerCard]"
       :can-set-level="true"
       @level="(l) => setBotLevel(playerCard!, l)"
+      @explain-levels="showDifficulty"
       @close="playerCard = null"
     />
 

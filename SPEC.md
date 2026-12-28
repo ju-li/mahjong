@@ -63,7 +63,7 @@ MCR (Chinese Official) mahjong web game. v0 = static site, no sign-up, 1 human v
 - worker: `apps/web/src/bots/bot.worker.ts`. in `{ view: PlayerView, legal: Action[], level: 1..20, seed }` → out `{ action }`.
 - ui: table (4 seats, discards, melds, flowers), own hand, claim prompts, win screen w/ fan breakdown, bot levels, new match; after last hand: Keep going (totals carried) | New match (scores reset). match saved to `localStorage`.
 - bots: level 1..20 per bot; one strategy, level = % best / 2nd-best / random legal move (`LEVEL_ODDS`, table & measured strength in `docs/bot-levels.md`). old names → `LEGACY_LEVELS`. solo: settings `botLevels[3]` (Bot 1–3), `autoLevel` (default on). change applies from that bot's next move.
-- ui: bot levels: `Lv n` under each bot's name; click a bot (solo; online: host) → card w/ slider ± & odds (solo play waits while open); Settings: all bots | each bot | auto-adjust switch; lobby: level per empty seat (host). solo final score: checkbox "Adjust difficulty automatically" + preview of the change, applied on Keep going / New match.
+- ui: bot levels: `Lv n` under each bot's name; click a bot (solo; online: host) → card w/ slider ± & link to the levels explainer (solo play waits while open); Settings: all bots | each bot | auto-adjust switch; lobby: level per empty seat (host). solo final score: checkbox "Adjust difficulty automatically" + preview of the change, applied on Keep going / New match.
 - ui: language toggle `en` ↔ `zh-Hans`, persisted; defaults from `navigator.language`.
 - ui: fan reference page: all 81 fans, points, description, exclusions, both languages.
 - ui: pause (top bar) in solo & online: bots & claim timer wait; claim countdown resumes where it stopped; moves ignored while paused.

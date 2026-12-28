@@ -3768,6 +3768,11 @@ body {
   font-size: var(--fs-lg);
 }
 
+.level-picker__help {
+  justify-self: center;
+  font-size: var(--fs-sm);
+}
+
 .level-picker__row {
   display: flex;
   align-items: center;
