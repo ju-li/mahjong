@@ -29,7 +29,7 @@ The first four columns are `LEVEL_ODDS` in `packages/bots/src/levels.ts`. A test
 
 ## What the moves are
 
-The bot rolls once for each decision.
+The bot rolls once for each decision. Each roll uses a new random number, unrelated to the shuffle or to any other bot's roll.
 
 | Move | Throwing a tile | Offered a chow, pung or kong |
 | --- | --- | --- |

@@ -674,13 +674,14 @@ export class Table {
     return this.step === step && this.phase === 'playing' && this.pausedBy === null
   }
 
+  /** Every decision rolls its own fresh seed: never derived from the wall's seed, nor shared between bots. */
   private botMove(seat: Seat): Action {
     const s = this.match!.current!
     return chooseAction({
       view: viewFor(s, seat),
       legal: legalActions(s, seat),
       level: this.settings.botLevels[playerAt(this.match!, seat)]!,
-      seed: (s.seed ^ Math.imul(this.step + 1, 2654435761)) >>> 0,
+      seed: this.env.random32(),
     })
   }
 

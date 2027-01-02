@@ -60,7 +60,7 @@ MCR (Chinese Official) mahjong web game. v0 = static site, no sign-up, 1 human v
 - api: sg bites: `GameState.bites?: Bite[]` (`{seat, kind, units, deltas}`), public in `PlayerView.bites`; `HandResult.bonus?` = per-seat bite sum (win or drawn); `handDeltas(result)` = win deltas + bonus = what `nextHand` adds. `createWall(flowers, animals)`, `hasAnimals(config)`.
 - api: `Match` (16 hands, 4 prevailing winds × 4): `newMatch(seed, rules?, scores?)` (scores carried from an earlier match, default 0), `settledScores(match)` (totals incl ended-but-unrecorded hand), `nextHand(match, result)`, cumulative scores per player.
 - api: `Match.seating` / `seatOf(match, player)` / `playerAt(match, seat)`: player ↔ table seat for current round. players 0..3 fixed identities; seats change per round.
-- worker: `apps/web/src/bots/bot.worker.ts`. in `{ view: PlayerView, legal: Action[], level: 1..20, seed }` → out `{ action }`.
+- worker: `apps/web/src/bots/bot.worker.ts`. in `{ view: PlayerView, legal: Action[], level: 1..20, seed }` → out `{ action }`. `seed` = fresh random per decision (V71).
 - ui: table (4 seats, discards, melds, flowers), own hand, claim prompts, win screen w/ fan breakdown, bot levels, new match; after last hand: Keep going (totals carried) | New match (scores reset). match saved to `localStorage`.
 - bots: level 1..20 per bot; one strategy, level = % best / 2nd-best / random legal move (`LEVEL_ODDS`, table & measured strength in `docs/bot-levels.md`). old names → `LEGACY_LEVELS`. solo: settings `botLevels[3]` (Bot 1–3), `autoLevel` (default on). change applies from that bot's next move.
 - ui: bot levels: `Lv n` under each bot's name; click a bot (solo; online: host) → card w/ slider ± & link to the levels explainer (solo play waits while open); Settings: all bots | each bot | auto-adjust switch; lobby: level per empty seat (host). solo final score: checkbox "Adjust difficulty automatically" + preview of the change, applied on Keep going / New match.
@@ -172,6 +172,7 @@ V67: bans (V56) survive a restart.
 V68: a saved table is restored by at most one process at a time: only once its owner released it or has been silent ≥ 15 s; a former owner can no longer write it.
 V69: after a solo match at most one bot moves by 1 level: match points (carried totals excluded) > 0 → lowest up, < 0 → highest down, 0 → none; stays in 1..20; ⊥ if `autoLevel` off; applied at most once per match.
 V70: ∀ level odds sum to 100; best strictly ↑, random never ↑ with level; level 1 = 0/50/50, level 20 = 100/0/0; `docs/bot-levels.md` table = `LEVEL_ODDS`.
+V71: ∀ bot decision → own fresh random seed (solo: `crypto.getRandomValues` in `BotClient`; online: `TableEnv.random32`); ⊥ derived from wall / match seed, ⊥ shared between bots or reused.
 
 ## §T TASKS
 id|status|task|cites
@@ -225,6 +226,7 @@ T50|x|Singapore rule set: engine animals (bonus 9–12, 148-tile wall), `sg.ts` 
 T51|x|Singapore values checked against 4 published tables: small dragons 3, small winds 4 (not limit), four concealed pungs ! self-draw, ping hu wait rules + little ping hu, mixed terminals, flower/animal set tai, concealed self-draw, bonus-replacement win (`Phase.afterBonus`), all green, four kongs; bites doubled + wedding + opening double|V64
 T51|x|tables survive restarts: `Table.save`/`Table.restore`, migration 0005 `live_tables` (owner lease, heartbeat, release on SIGTERM), `create {restore}`, return grace + `returning`, web retries & restores for 2 min, "waiting for" card; join refusals as valid HTTP statuses; tests (table, PGlite, room)|V43,V65,V66,V67,V68,V44,I.ui
 T52|x|bot levels 1–20: `LEVEL_ODDS`, per-bot levels (table card, Settings, lobby), auto-adjust after solo matches, migration 0006, old difficulties mapped, `docs/bot-levels.md`|V25,V69,V70,I.ui,I.db
+T53|x|bot dice independent of the wall seed & of each other: fresh seed per decision, solo & online; tests|V25,V71,I.worker
 T44|.|Railway: add Postgres (+ `logto` DB, backups), Logto service per env, env vars on `server`/`web`, pre-deploy command; configure Logto apps/connectors|I.deploy
 T45|.|Logto Management-API bootstrap script so new environments (PR envs) need no manual console setup|I.deploy
 T39|.|deploy: Railway service `server` from `apps/server/Dockerfile` + public domain; set `VITE_SERVER_URL` build variable on `web`|I.deploy

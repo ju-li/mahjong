@@ -7,6 +7,7 @@ export type BotRequest = {
   view: PlayerView
   legal: Action[]
   level: BotLevel
+  /** The bot's dice for this one decision: a fresh random number, unrelated to the wall's seed or any other bot's. */
   seed: number
 }
 

@@ -101,7 +101,6 @@ export function useMatch(paused: Readonly<Ref<boolean>> = ref(false)) {
   /** When this match was dealt, for the player's history. */
   let startedAt = typeof saved?.startedAt === 'number' ? saved.startedAt : Date.now()
   let generation = 0
-  let step = 0
   let running = false
   /** The player paused for a break. */
   const onBreak = ref(false)
@@ -175,7 +174,6 @@ export function useMatch(paused: Readonly<Ref<boolean>> = ref(false)) {
     // The match's first move: counts matches actually played, not ones dealt and switched away from.
     if (match.value.handIndex === 0 && handLog?.length === 1) track('solo_match_started')
     match.value = { ...match.value, current: applyAction(current, action) }
-    step++
   }
 
   /** Advance until the hand ends or the human must choose. */
@@ -207,7 +205,6 @@ export function useMatch(paused: Readonly<Ref<boolean>> = ref(false)) {
             view: viewFor(s, botSeat),
             legal,
             level: botLevels.value[playerAt(match.value, botSeat) - 1]!,
-            seed: (s.seed ^ Math.imul(step + 1, 2654435761)) >>> 0,
           }),
           sleep(quick ? QUICK_DELAY_MS : BOT_DELAY_MS),
         ])
@@ -224,7 +221,6 @@ export function useMatch(paused: Readonly<Ref<boolean>> = ref(false)) {
   function restartPump(): void {
     generation++
     running = false
-    step = 0
     void pump()
   }
 
